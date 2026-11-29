@@ -20,6 +20,7 @@ import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mai
 import { isRegisteredOrigin } from "./registry";
 import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS } from "./open";
 import { handleMcp } from "./mcp";
+import { goTarget } from "./go";
 import { optOutPage } from "./me";
 import { fetchOverview } from "./overview";
 import { writeEvents } from "./sinks/analytics-engine";
@@ -257,6 +258,21 @@ app.get("/sda.js", (c) => {
  * Ingest. One endpoint for web beacons and mobile flushes — same schema, so a landing visit
  * and an app launch are comparable without a join.
  */
+/** Counted store door for any registered app: src/go.ts. */
+app.get("/go/:source/:ct", (c) => {
+  const target = goTarget(c.req.param("source"), c.req.param("ct"));
+  if (!target) return c.text("unknown app", 404);
+  if (!isInternal(c.env.INTERNAL_IPS, c.req.header("cf-connecting-ip"))) {
+    const result = ingest(
+      { events: [{ source: c.req.param("source"), platform: "server", name: "app_store_opened", path: "/go", props: { placement: target.ct } }] },
+      { now: Date.now(), userAgent: c.req.header("user-agent"), country: c.req.header("cf-ipcountry") },
+    );
+    if (result.ok) writeEvents(c.env.EVENTS, result.events);
+  }
+  c.header("cache-control", "no-store");
+  return c.redirect(target.url, 302);
+});
+
 app.post("/e", async (c) => {
   const declared = Number(c.req.header("content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) {
