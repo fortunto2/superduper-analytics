@@ -103,6 +103,11 @@ sites:
   - id: pocketmap
     name: PocketMap
     url: https://fortunto2.github.io/pocketmap-site
+  # KUBYZ BREAKER (M-VAVE FM-1 firmware): the tools on Pages, emulator emu/ and web installer install/.
+  # The project page itself is on rustman.org (source rustman). Shared github.io host: see pocketmap.
+  - id: kubyz-breaker
+    name: KUBYZ BREAKER
+    url: https://fortunto2.github.io/kubyz-breaker
 
 # Apple `app_id` is the App Store Connect numeric id — handy for joining store analytics later.
 apps:
