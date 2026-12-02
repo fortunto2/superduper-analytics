@@ -20,7 +20,7 @@ import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mai
 import { isRegisteredOrigin } from "./registry";
 import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS } from "./open";
 import { handleMcp } from "./mcp";
-import { goTarget } from "./go";
+import { goEvent, goTarget } from "./go";
 import { optOutPage } from "./me";
 import { fetchOverview } from "./overview";
 import { writeEvents } from "./sinks/analytics-engine";
@@ -164,16 +164,13 @@ async function permitted(c: {
   return who !== undefined;
 }
 
-app.use("/dashboard", async (c, next) => {
-  if (!(await permitted(c))) return c.text("not found", 404);
-  await next();
-});
-
 // Hono's "/dashboard" matches that path only; the pages under it need the same door.
-app.use("/dashboard/*", async (c, next) => {
-  if (!(await permitted(c))) return c.text("not found", 404);
-  await next();
-});
+for (const path of ["/dashboard", "/dashboard/*"]) {
+  app.use(path, async (c, next) => {
+    if (!(await permitted(c))) return c.text("not found", 404);
+    await next();
+  });
+}
 
 /**
  * The analytics as tools an agent can call. Outside the /v1/* middleware because MCP carries
@@ -287,7 +284,7 @@ app.get("/go/:source/:ct", (c) => {
   if (!target) return c.text("unknown app", 404);
   if (!isInternal(c.env.INTERNAL_IPS, c.req.header("cf-connecting-ip"))) {
     const result = ingest(
-      { events: [{ source: c.req.param("source"), platform: "server", name: "app_store_opened", path: "/go", props: { placement: target.ct } }] },
+      { events: [goEvent(c.req.param("source"), target.ct)] },
       { now: Date.now(), userAgent: c.req.header("user-agent"), country: c.req.header("cf-ipcountry") },
     );
     if (result.ok) writeEvents(c.env.EVENTS, result.events);

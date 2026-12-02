@@ -19,6 +19,21 @@ export function storeIdOf(source: string): string | undefined {
   return APPS.find((a) => a.id === source && a.platform === "ios" && a.storeId !== "")?.storeId;
 }
 
+/**
+ * The tap, as an event. `server` because no browser reported it — the Worker saw the request —
+ * and the placement is the campaign token, so the same string names the click here and the
+ * install in App Analytics.
+ */
+export function goEvent(source: string, ct: string) {
+  return {
+    source,
+    platform: "server",
+    name: "app_store_opened",
+    path: "/go",
+    props: { placement: ct },
+  } as const;
+}
+
 export function goTarget(source: string, ct: string): { url: string; ct: string } | undefined {
   const id = storeIdOf(source);
   if (!id) return undefined;
