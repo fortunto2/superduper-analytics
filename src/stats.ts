@@ -199,14 +199,20 @@ export function parseRows(payload: unknown): SourceTotal[] {
     const bot_events = Number(row.bot_events ?? 0);
     // Remove the empty-string bucket every bot row collapsed onto — see buildQuery.
     const people_raw = Number(row.people_raw ?? 0);
+    const platform = String(row.platform ?? "");
     return {
       source: String(row.source ?? ""),
-      platform: String(row.platform ?? ""),
+      platform,
       events: Number(row.events ?? 0),
       bot_events,
       page_views: Number(row.page_views ?? 0),
       engaged: Number(row.engaged ?? 0),
-      people_seen: Math.max(0, people_raw - (bot_events > 0 ? 1 : 0)),
+      // A `server` row carries ids that are not people: one per EMAIL from the Mailroom hook
+      // (stable for the email's life, so not even a person-DAY), one per MCP connection, one
+      // per agent request. Counted as people they were 1752 of the 3725 people-days in the
+      // week a mailing went out (measured 2026-12-02) — recipients, not visitors. What an
+      // email did is in its own events (`email_opened`, `email_clicked`), which stay counted.
+      people_seen: platform === "server" ? 0 : Math.max(0, people_raw - (bot_events > 0 ? 1 : 0)),
       max_sample: Number(row.max_sample ?? 1),
     };
   });

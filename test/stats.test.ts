@@ -268,3 +268,23 @@ describe("askSql releases its connection", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("a server row is not people", () => {
+  it("reports no people for platform server, whatever ids its events carried", () => {
+    // The Mailroom hook gives every EMAIL an id; a mailing of 1,600 used to read as 1,600 people.
+    const rows = parseRows({
+      data: [
+        { source: "life2film", platform: "server", events: 3400, bot_events: 0, people_raw: 1752 },
+        { source: "life2film", platform: "web", events: 900, bot_events: 12, people_raw: 301 },
+        { source: "life2film", platform: "ios", events: 500, bot_events: 0, people_raw: 107 },
+      ],
+    });
+    expect(rows.map((r) => [r.platform, r.people_seen])).toEqual([
+      ["server", 0],
+      ["web", 300],
+      ["ios", 107],
+    ]);
+    // Its events are still there: what the emails did is counted, who received them is not.
+    expect(rows[0]?.events).toBe(3400);
+  });
+});

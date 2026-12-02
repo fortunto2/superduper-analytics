@@ -57,6 +57,8 @@ describe("buildRetentionQuery", () => {
 
   it("excludes web in the SQL, not later — a one-day id cannot answer this question", () => {
     expect(sql).toContain("blob2 != 'web'");
+    // An id on a server row belongs to an email, an MCP connection or an agent request.
+    expect(sql).toContain("blob2 != 'server'");
   });
 
   it("drops rows with no install id instead of merging them into one loyal user", () => {
