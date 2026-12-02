@@ -103,6 +103,26 @@ export type StatsFailure = {
 /** Only what the SQL API is actually asked for; the rest of its response is ignored. */
 type SqlResponse = { data?: Record<string, unknown>[] };
 
+/**
+ * The rows of a SQL API answer, or none. Every parser began with these two lines; a payload
+ * that is not the expected shape reads as "no rows" everywhere, never as a throw.
+ */
+export function sqlRows(payload: unknown): Record<string, unknown>[] {
+  const rows = (payload as SqlResponse | null)?.data;
+  return Array.isArray(rows) ? rows : [];
+}
+
+/**
+ * The one gate every query builder passes `days` through before it is interpolated into SQL.
+ * It THROWS: a builder reached with a bad window is a caller that skipped its own check, and
+ * the fetch* functions answer 400 before they get here.
+ */
+export function assertWindowDays(days: number): void {
+  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
+    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
+  }
+}
+
 const SQL_ENDPOINT = "https://api.cloudflare.com/client/v4/accounts";
 
 /**
@@ -133,9 +153,7 @@ function whereWindow(window: Window): string {
     // toDate() не берёт STRING, а timestamp не сравнивается со строкой напрямую.
     return `WHERE toDate(timestamp) = '${window.day}'`;
   }
-  if (!Number.isInteger(window.days) || window.days < 1 || window.days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(window.days)}`);
-  }
+  assertWindowDays(window.days);
   return `WHERE timestamp > NOW() - INTERVAL '${window.days}' DAY`;
 }
 
@@ -176,8 +194,7 @@ export function buildQuery(dataset: string, window: Window | number): string {
 
 /** The SQL API returns aggregates as strings often enough that coercing is not optional. */
 export function parseRows(payload: unknown): SourceTotal[] {
-  const rows = (payload as SqlResponse | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((row) => {
     const bot_events = Number(row.bot_events ?? 0);
     // Remove the empty-string bucket every bot row collapsed onto — see buildQuery.
@@ -197,9 +214,7 @@ export function parseRows(payload: unknown): SourceTotal[] {
 
 /** Events per day, for the trend line. Same weighting rule as everything else. */
 export function buildDailyQuery(dataset: string, days: number): string {
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   return [
     "SELECT",
     "  toDate(timestamp) AS day,",
@@ -214,8 +229,7 @@ export function buildDailyQuery(dataset: string, days: number): string {
 }
 
 export function parseDays(payload: unknown): DayTotal[] {
-  const rows = (payload as { data?: Record<string, unknown>[] } | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((row) => ({
     day: String(row.day ?? ""),
     source: String(row.source ?? ""),
@@ -255,9 +269,7 @@ export type CampaignTotal = {
  * and it joins back by the same tag rather than by any identifier.
  */
 export function buildCampaignQuery(dataset: string, days: number): string {
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   return [
     "SELECT",
     "  blob1 AS source,",
@@ -282,9 +294,7 @@ export function buildCampaignQuery(dataset: string, days: number): string {
  * per video per day, so rows are cheap; AE SQL has no window functions to do it in the query.
  */
 export function buildYoutubeVisitsQuery(dataset: string, days: number): string {
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   return [
     "SELECT",
     "  timestamp AS ts, blob1 AS source, blob14 AS utm_campaign, blob4 AS path, blob8 AS anon,",
@@ -299,8 +309,7 @@ export function buildYoutubeVisitsQuery(dataset: string, days: number): string {
 }
 
 export function parseCampaigns(payload: unknown): CampaignTotal[] {
-  const rows = (payload as { data?: Record<string, unknown>[] } | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((row) => ({
     source: String(row.source ?? ""),
     utm_source: String(row.utm_source ?? ""),
@@ -383,8 +392,7 @@ function breakdown(
 }
 
 export function parseBreakdown(payload: unknown): Breakdown[] {
-  const rows = (payload as { data?: Record<string, unknown>[] } | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows
     .map((row) => ({
       source: String(row.source ?? ""),
@@ -409,9 +417,7 @@ export type Goal = { source: string; name: string; placement: string; count: num
  * без слота «какая кнопка работает» — вопрос без ответа.
  */
 export function buildGoalsQuery(dataset: string, days: number): string {
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   return [
     "SELECT",
     "  blob1 AS source,",
@@ -430,8 +436,7 @@ export function buildGoalsQuery(dataset: string, days: number): string {
 }
 
 export function parseGoals(payload: unknown): Goal[] {
-  const rows = (payload as { data?: Record<string, unknown>[] } | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((row) => ({
     source: String(row.source ?? ""),
     name: String(row.name ?? ""),
@@ -468,6 +473,47 @@ export type StatsEnv = {
   CF_ACCOUNT_ID?: string;
   CF_API_TOKEN?: string;
 };
+
+/**
+ * The SQL API said no. The upstream text is safe to relay — it never echoes the token — and
+ * without it every failure here looks identical from the outside.
+ */
+export async function sqlApiFailed(response: Response): Promise<{ ok: false } & StatsFailure> {
+  return {
+    ok: false,
+    status: 502,
+    body: { error: "sql_api_failed", status: response.status, detail: await response.text() },
+  };
+}
+
+/**
+ * Why a hot-store read cannot even be attempted, or `undefined` to go ahead: a window that is
+ * not a positive integer, one past what the store keeps, or an account that was never
+ * configured — in that order, so a client mistake is never reported as ours.
+ *
+ * `beyond` is the caller's sentence: what to do about an over-long window differs by question.
+ * fetchStats and fetchMetric answer those cases differently and do not come through here.
+ */
+export function refuseRead(
+  env: StatsEnv,
+  days: number,
+  beyond: string,
+): ({ ok: false } & StatsFailure) | undefined {
+  if (!Number.isInteger(days) || days < 1) {
+    return { ok: false, status: 400, body: { error: "bad_window", message: "days must be a positive integer" } };
+  }
+  if (days > RETENTION_DAYS) {
+    return { ok: false, status: 400, body: { error: "beyond_retention", message: beyond } };
+  }
+  if (env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
+    return {
+      ok: false,
+      status: 500,
+      body: { error: "not_configured", message: "CF_ACCOUNT_ID and CF_API_TOKEN are unset" },
+    };
+  }
+  return undefined;
+}
 
 export async function fetchStats(
   env: StatsEnv,
@@ -530,13 +576,7 @@ export async function fetchStats(
   ]);
 
   if (!totals.ok) {
-    // The upstream text is safe to relay — it never echoes the token — and without it every
-    // failure here looks identical from the outside.
-    return {
-      ok: false,
-      status: 502,
-      body: { error: "sql_api_failed", status: totals.status, detail: await totals.text() },
-    };
+    return sqlApiFailed(totals);
   }
 
   const sources = parseRows(await totals.json());
@@ -602,9 +642,7 @@ export function buildMetricQuery(dataset: string, name: string, days: number): s
       `"${name}" has no double slot — add it to registry/sources.yaml and run make gen`,
     );
   }
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   const column = `double${slot}`;
   return [
     "SELECT",
@@ -627,8 +665,7 @@ export function buildMetricQuery(dataset: string, name: string, days: number): s
 }
 
 export function parseMetric(payload: unknown): MetricTotal[] {
-  const rows = (payload as { data?: Record<string, unknown>[] } | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((row) => ({
     source: String(row.source ?? ""),
     event: String(row.event ?? ""),
@@ -676,11 +713,7 @@ export async function fetchMetric(
 
   const response = await askSql(env, buildMetricQuery(env.DATASET, name, days));
   if (!response.ok) {
-    return {
-      ok: false,
-      status: 502,
-      body: { error: "sql_api_failed", status: response.status, detail: await response.text() },
-    };
+    return sqlApiFailed(response);
   }
   return {
     ok: true,

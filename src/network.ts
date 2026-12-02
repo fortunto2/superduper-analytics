@@ -24,7 +24,15 @@
  */
 import { SITES } from "./registry.generated";
 import { RETENTION_DAYS } from "./schema";
-import { askSql, type StatsEnv } from "./stats";
+import {
+  askSql,
+  assertWindowDays,
+  refuseRead,
+  sqlApiFailed,
+  sqlRows,
+  type StatsEnv,
+  type StatsFailure,
+} from "./stats";
 
 /** Ребро графа: откуда, куда и сколько. */
 export type Edge = { from: string; to: string; views: number };
@@ -42,7 +50,7 @@ export type Network = {
   known_hosts: number;
 };
 
-export type NetworkFailure = { status: 400 | 500 | 502; body: { error: string } & Record<string, unknown> };
+export type NetworkFailure = StatsFailure;
 
 /** `www.` — деталь хостинга, которая меняется без ведома аналитики. */
 function bare(host: string): string {
@@ -58,9 +66,7 @@ export function hostIndex(): Map<string, string> {
 }
 
 export function buildReferrerQuery(dataset: string, days: number): string {
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   return [
     "SELECT",
     "  blob1 AS target,",
@@ -82,9 +88,7 @@ export function buildReferrerQuery(dataset: string, days: number): string {
 }
 
 export function buildStoreClickQuery(dataset: string, days: number): string {
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   return [
     "SELECT",
     "  blob1 AS source,",
@@ -102,8 +106,6 @@ export function buildStoreClickQuery(dataset: string, days: number): string {
   ].join("\n");
 }
 
-type SqlRows = { data?: Record<string, unknown>[] };
-
 /**
  * Оставить только свои рёбра.
  *
@@ -112,8 +114,7 @@ type SqlRows = { data?: Record<string, unknown>[] };
  * в памяти дешевле, чем держать две правды о том, кто мы такие.
  */
 export function parseEdges(payload: unknown, index = hostIndex()): Edge[] {
-  const rows = (payload as SqlRows | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   const edges: Edge[] = [];
   for (const row of rows) {
     const from = index.get(bare(String(row.ref ?? "")));
@@ -128,8 +129,7 @@ export function parseEdges(payload: unknown, index = hostIndex()): Edge[] {
 }
 
 export function parseStoreClicks(payload: unknown): StoreClick[] {
-  const rows = (payload as SqlRows | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((row) => ({
     source: String(row.source ?? ""),
     store: String(row.name ?? "") === "play_store_opened" ? "play" : "appstore",
@@ -142,26 +142,15 @@ export async function fetchNetwork(
   env: StatsEnv,
   days: number,
 ): Promise<{ ok: true; network: Network } | ({ ok: false } & NetworkFailure)> {
-  if (!Number.isInteger(days) || days < 1) {
-    return { ok: false, status: 400, body: { error: "bad_window", message: "days must be a positive integer" } };
-  }
-  if (days > RETENTION_DAYS) {
-    return {
-      ok: false,
-      status: 400,
-      body: { error: "beyond_retention", message: `the hot store keeps ${RETENTION_DAYS} days` },
-    };
-  }
-  if (env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
-    return { ok: false, status: 500, body: { error: "not_configured", message: "CF_ACCOUNT_ID and CF_API_TOKEN are unset" } };
-  }
+  const refused = refuseRead(env, days, `the hot store keeps ${RETENTION_DAYS} days`);
+  if (refused !== undefined) return refused;
 
   const [referrers, clicks] = await Promise.all([
     askSql(env, buildReferrerQuery(env.DATASET, days)),
     askSql(env, buildStoreClickQuery(env.DATASET, days)),
   ]);
   if (!referrers.ok) {
-    return { ok: false, status: 502, body: { error: "sql_api_failed", status: referrers.status, detail: await referrers.text() } };
+    return sqlApiFailed(referrers);
   }
 
   return {

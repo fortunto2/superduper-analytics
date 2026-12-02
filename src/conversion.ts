@@ -14,7 +14,15 @@
  * Только веб. У приложения нет «страниц с просмотрами», его вопрос — возвраты (`retention.ts`).
  */
 import { RETENTION_DAYS } from "./schema";
-import { askSql, type StatsEnv } from "./stats";
+import {
+  askSql,
+  assertWindowDays,
+  refuseRead,
+  sqlApiFailed,
+  sqlRows,
+  type StatsEnv,
+  type StatsFailure,
+} from "./stats";
 
 /**
  * Ниже этого числа просмотров строка не показывается.
@@ -62,7 +70,7 @@ export type Conversion = {
   rows: PageConversion[];
 };
 
-export type ConversionFailure = { status: 400 | 500 | 502; body: { error: string } & Record<string, unknown> };
+export type ConversionFailure = StatsFailure;
 
 /**
  * Один запрос вместо двух.
@@ -72,9 +80,7 @@ export type ConversionFailure = { status: 400 | 500 | 502; body: { error: string
  * даёт и то и другое одной строкой на пару (страница, событие), а сложение — в памяти.
  */
 export function buildConversionQuery(dataset: string, days: number): string {
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   return [
     "SELECT",
     "  blob1 AS source,",
@@ -97,8 +103,7 @@ export function buildConversionQuery(dataset: string, days: number): string {
 }
 
 export function parseRaw(payload: unknown): RawRow[] {
-  const rows = (payload as { data?: Record<string, unknown>[] } | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((row) => ({
     source: String(row.source ?? ""),
     path: String(row.path ?? ""),
@@ -153,34 +158,16 @@ export async function fetchConversion(
   days: number,
   minViews = MIN_VIEWS,
 ): Promise<{ ok: true; conversion: Conversion } | ({ ok: false } & ConversionFailure)> {
-  if (!Number.isInteger(days) || days < 1) {
-    return { ok: false, status: 400, body: { error: "bad_window", message: "days must be a positive integer" } };
-  }
-  if (days > RETENTION_DAYS) {
-    return {
-      ok: false,
-      status: 400,
-      body: {
-        error: "beyond_retention",
-        message: `Analytics Engine keeps ${RETENTION_DAYS} days; ask the archive for anything older`,
-      },
-    };
-  }
-  if (env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
-    return {
-      ok: false,
-      status: 500,
-      body: { error: "not_configured", message: "CF_ACCOUNT_ID and CF_API_TOKEN are unset" },
-    };
-  }
+  const refused = refuseRead(
+    env,
+    days,
+    `Analytics Engine keeps ${RETENTION_DAYS} days; ask the archive for anything older`,
+  );
+  if (refused !== undefined) return refused;
 
   const response = await askSql(env, buildConversionQuery(env.DATASET, days));
   if (!response.ok) {
-    return {
-      ok: false,
-      status: 502,
-      body: { error: "sql_api_failed", status: response.status, detail: await response.text() },
-    };
+    return sqlApiFailed(response);
   }
 
   const raw = parseRaw(await response.json());

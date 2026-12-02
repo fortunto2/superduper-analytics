@@ -20,7 +20,15 @@
  * не входят. Это то, чем честная метрика отличается от той, что красиво падает на релизе.
  */
 import { RETENTION_DAYS } from "./schema";
-import { askSql, type StatsEnv } from "./stats";
+import {
+  askSql,
+  assertWindowDays,
+  refuseRead,
+  sqlApiFailed,
+  sqlRows,
+  type StatsEnv,
+  type StatsFailure,
+} from "./stats";
 
 /**
  * Сколько суток установка должна прожить, прежде чем её можно спрашивать «вернулась ли».
@@ -158,7 +166,7 @@ export type Retention = {
   rows: RetentionRow[];
 };
 
-export type RetentionFailure = { status: 400 | 500 | 502; body: { error: string } & Record<string, unknown> };
+export type RetentionFailure = StatsFailure;
 
 /**
  * Одна строка на установку, агрегация — в TypeScript.
@@ -174,9 +182,7 @@ export type RetentionFailure = { status: 400 | 500 | 502; body: { error: string 
  * На мобильных объёмах он пока равен единице.
  */
 export function buildRetentionQuery(dataset: string, days: number): string {
-  if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    throw new Error(`days must be an integer in 1..${RETENTION_DAYS}, got ${String(days)}`);
-  }
+  assertWindowDays(days);
   return [
     "SELECT",
     "  blob1 AS source,",
@@ -201,12 +207,9 @@ export function buildRetentionQuery(dataset: string, days: number): string {
   ].join("\n");
 }
 
-type SqlResponse = { data?: Record<string, unknown>[] };
-
 /** Диалект отдаёт агрегаты строками достаточно часто, чтобы приведение не было опциональным. */
 export function parseInstallDays(payload: unknown): InstallDay[] {
-  const rows = (payload as SqlResponse | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((row) => ({
     source: String(row.source ?? ""),
     platform: String(row.platform ?? ""),
@@ -328,34 +331,16 @@ export async function fetchRetention(
   days: number,
   now: number,
 ): Promise<{ ok: true; retention: Retention } | ({ ok: false } & RetentionFailure)> {
-  if (!Number.isInteger(days) || days < 1) {
-    return { ok: false, status: 400, body: { error: "bad_window", message: "days must be a positive integer" } };
-  }
-  if (days > RETENTION_DAYS) {
-    return {
-      ok: false,
-      status: 400,
-      body: {
-        error: "beyond_retention",
-        message: `Analytics Engine keeps ${RETENTION_DAYS} days; ask the archive for anything older`,
-      },
-    };
-  }
-  if (env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
-    return {
-      ok: false,
-      status: 500,
-      body: { error: "not_configured", message: "CF_ACCOUNT_ID and CF_API_TOKEN are unset" },
-    };
-  }
+  const refused = refuseRead(
+    env,
+    days,
+    `Analytics Engine keeps ${RETENTION_DAYS} days; ask the archive for anything older`,
+  );
+  if (refused !== undefined) return refused;
 
   const response = await askSql(env, buildRetentionQuery(env.DATASET, days));
   if (!response.ok) {
-    return {
-      ok: false,
-      status: 502,
-      body: { error: "sql_api_failed", status: response.status, detail: await response.text() },
-    };
+    return sqlApiFailed(response);
   }
 
   const rows = parseInstallDays(await response.json());

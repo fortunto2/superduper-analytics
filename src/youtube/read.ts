@@ -6,7 +6,7 @@
  */
 import { CHANNELS } from "../registry.generated";
 import { dayBefore } from "../stores/schema";
-import type { CampaignTotal } from "../stats";
+import { sqlRows, type CampaignTotal } from "../stats";
 
 export type ChannelTotals = Record<string, number>;
 
@@ -185,8 +185,7 @@ export type RawVisit = {
 
 /** AE `FORMAT JSON` rows of buildYoutubeVisitsQuery → visits. AE timestamps are UTC without a zone. */
 export function parseYoutubeVisits(payload: unknown): RawVisit[] {
-  const rows = (payload as { data?: Record<string, unknown>[] } | null)?.data;
-  if (!Array.isArray(rows)) return [];
+  const rows = sqlRows(payload);
   return rows.map((r) => {
     const raw = String(r.ts ?? "");
     return {
