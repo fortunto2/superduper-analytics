@@ -186,6 +186,7 @@ describe("the edge cache in front of every keyed read", () => {
       expect(left).toBeGreaterThan(100);
       expect(left).toBeLessThanOrEqual(120);
       expect(hit.headers.get("x-sda-stored-at")).toBeNull();
+      expect(hit.headers.get("x-sda-stored-for")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

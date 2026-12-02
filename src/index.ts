@@ -113,8 +113,15 @@ const keep = (response: Response, partial?: boolean): Fresh => ({
   seconds: partial === true ? PARTIAL_CACHE_SECONDS : STATS_CACHE_SECONDS,
 });
 
-/** When the stored copy was made, so a hit can say how much of its life is left. */
+/**
+ * When the stored copy was made and how long it was meant to live, so a hit can say how much
+ * is left. Our own headers, NOT the stored `cache-control`: on the real zone Cloudflare
+ * rewrites that header on the way out of the cache to the zone's Browser Cache TTL. Reading
+ * the lifetime from it told clients `max-age=14398` — four hours — for a 15-minute entry
+ * (seen on /open.json minutes after deploy, 2026-12-02). workerd has no zone and showed 900.
+ */
 const STORED_AT = "x-sda-stored-at";
+const STORED_FOR = "x-sda-stored-for";
 
 /**
  * One edge-cached read, for every route that has one. `produce` hands back either a Response
@@ -144,12 +151,19 @@ async function throughCache(
 
   const cached = await cache.match(key);
   if (cached !== undefined) {
-    const hit = new Response(cached.body, cached);
-    const lifetime = Number(/max-age=(\d+)/.exec(cached.headers.get("cache-control") ?? "")?.[1] ?? 0);
+    const lifetime = Number(cached.headers.get(STORED_FOR) ?? 0);
     const age = Math.floor((Date.now() - Number(cached.headers.get(STORED_AT) ?? 0)) / 1000);
-    hit.headers.set("cache-control", `${visibility}, max-age=${Math.max(0, lifetime - Math.max(0, age))}`);
-    hit.headers.delete(STORED_AT);
-    return hit;
+    const left = Number.isFinite(lifetime) && Number.isFinite(age) ? lifetime - Math.max(0, age) : 0;
+    // The lifetime is enforced HERE, not left to the cache: if the zone keeps an entry longer
+    // than we asked (or it carries no date of ours), it is a miss and gets recomputed. A hit
+    // older than its own lifetime would be stale numbers with nothing to say so.
+    if (left > 0) {
+      const hit = new Response(cached.body, cached);
+      hit.headers.set("cache-control", `${visibility}, max-age=${left}`);
+      hit.headers.delete(STORED_AT);
+      hit.headers.delete(STORED_FOR);
+      return hit;
+    }
   }
 
   const produced = await produce();
@@ -158,6 +172,7 @@ async function throughCache(
   const stored = new Response(response.clone().body, response);
   stored.headers.set("cache-control", `public, max-age=${seconds}`);
   stored.headers.set(STORED_AT, String(Date.now()));
+  stored.headers.set(STORED_FOR, String(seconds));
   c.executionCtx.waitUntil(cache.put(key, stored));
   response.headers.set("cache-control", `${visibility}, max-age=${seconds}`);
   return response;
