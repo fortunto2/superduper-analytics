@@ -12,6 +12,7 @@
  * Parsing is a pure function over the TSV text, so the whole mapping is tested from a fixture
  * with no network and no credentials — the same discipline as `cli replay` for events.
  */
+import { b64url, pemToDer } from "../jwt";
 import { METRICS, type StoreRow } from "./schema";
 
 /** Apple's own host. Reports are not on the CDN and not on a per-account subdomain. */
@@ -143,22 +144,10 @@ export async function ascToken(
   privateKeyPem: string,
   now: number,
 ): Promise<string> {
-  const b64url = (data: ArrayBuffer | string): string => {
-    const bytes =
-      typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
-    let binary = "";
-    for (const byte of bytes) binary += String.fromCharCode(byte);
-    return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  };
-
-  // The .p8 arrives as PEM. Strip the armour and the newlines; what is left is base64 DER.
-  const der = Uint8Array.from(
-    atob(privateKeyPem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "")),
-    (c) => c.charCodeAt(0),
-  );
+  // The .p8 arrives as PEM.
   const key = await crypto.subtle.importKey(
     "pkcs8",
-    der,
+    pemToDer(privateKeyPem),
     { name: "ECDSA", namedCurve: "P-256" },
     false,
     ["sign"],

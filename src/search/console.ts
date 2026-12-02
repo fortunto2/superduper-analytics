@@ -10,6 +10,7 @@
  * Тянет крон, а не ноутбук. Сервисный аккаунт уже заведён и уже имеет доступ к ресурсам — тот
  * же, что у seo-cli; в воркер кладётся только его ключ.
  */
+import { b64url, pemToDer } from "../jwt";
 import { SITES } from "../registry.generated";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -36,13 +37,6 @@ export type SearchRow = {
   position: number;
 };
 
-function b64url(data: ArrayBuffer | string): string {
-  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
 /**
  * Токен доступа за сервисный аккаунт: подписанный JWT меняется на OAuth-токен.
  *
@@ -63,13 +57,9 @@ export async function googleToken(
   const { GOOGLE_SA_EMAIL, GOOGLE_SA_KEY } = env;
   if (!GOOGLE_SA_EMAIL || !GOOGLE_SA_KEY) return undefined;
 
-  const der = Uint8Array.from(
-    atob(GOOGLE_SA_KEY.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "")),
-    (c) => c.charCodeAt(0),
-  );
   const key = await crypto.subtle.importKey(
     "pkcs8",
-    der,
+    pemToDer(GOOGLE_SA_KEY),
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
     false,
     ["sign"],
