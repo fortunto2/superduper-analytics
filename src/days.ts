@@ -20,7 +20,18 @@ export function dayBefore(day: string, n: number): string {
   return utcDay(Date.parse(`${day}T00:00:00Z`) - n * DAY_MS);
 }
 
-/** Every day from `from` to `to` inclusive. Empty if `from` is after `to`, never infinite. */
+/**
+ * The longest window any route accepts, in days. Not a product limit — a century is absurd on
+ * purpose — but the point past which `new Date(now - days * DAY_MS)` leaves the range a Date
+ * can hold and `toISOString()` throws, which reached callers as a bare 500.
+ */
+export const MAX_WINDOW_DAYS = 36_500;
+
+/**
+ * Every day from `from` to `to` inclusive. Empty if `from` is after `to`, never infinite:
+ * the list STOPS AT 400 DAYS without saying so, so a caller that can be asked for more must
+ * check the length it gets back.
+ */
 export function daysBetween(from: string, to: string): string[] {
   const out: string[] = [];
   const end = Date.parse(`${to}T00:00:00Z`);

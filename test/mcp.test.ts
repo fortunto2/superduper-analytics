@@ -56,6 +56,16 @@ describe("the protocol", () => {
     expect((await SELF.fetch("https://analytics.example/mcp")).status).toBe(405);
   });
 
+  it.each([null, 7, "ping", [{ jsonrpc: "2.0", id: 1, method: "ping" }]])(
+    "answers Invalid Request to a body that is JSON but not one request object (%j)",
+    async (body) => {
+      // `null` used to be a bare 500; a batch was acknowledged with 202 and silently dropped.
+      const res = await post(body, auth);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { error: { code: number } }).error.code).toBe(-32600);
+    },
+  );
+
   it("reports an unknown method as -32601", async () => {
     const body = (await (await post({ jsonrpc: "2.0", id: 3, method: "nope" }, auth)).json()) as {
       error: { code: number };

@@ -12,6 +12,7 @@
 import { Hono, type Context } from "hono";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { accessIdentity } from "./access";
+import { MAX_WINDOW_DAYS } from "./days";
 import { deriveAnon } from "./anon";
 import { buildFeed } from "./feed";
 import { DASHBOARD } from "./dashboard";
@@ -24,7 +25,7 @@ import { goEvent, goTarget } from "./go";
 import { optOutPage } from "./me";
 import { fetchOverview } from "./overview";
 import { writeEvents } from "./sinks/analytics-engine";
-import { fetchMetric, fetchStats } from "./stats";
+import { badWindow, fetchMetric, fetchStats } from "./stats";
 import { fetchNetwork } from "./network";
 import { fetchRetention } from "./retention";
 import { fetchConversion } from "./conversion";
@@ -81,53 +82,84 @@ const STATS_CACHE_SECONDS = 120;
  * Cache keys carry the deployment id, so shipping new code invalidates every cached response
  * instead of serving the previous shape until its TTL runs out. That failure is silent and
  * looks like missing data, which is the worst way for a dashboard to be wrong.
+ *
+ * What they do NOT carry: the shared key, and for a public route any query at all. The lookup
+ * happens after the auth middleware, so `?k=` adds nothing but a secret inside a cache key and
+ * a miss between the bearer and the query form of the same request. And `/open.json` takes no
+ * parameters, so a query there can only be a way to dodge the cache: each `?x=1`, `?x=2` was a
+ * full recompute of seven metered reads on a route anyone may call.
  */
-function cacheKey(c: { env: Bindings; req: { url: string } }): Request {
+function cacheKey(c: { env: Bindings; req: { url: string } }, visibility: "private" | "public"): Request {
   const url = new URL(c.req.url);
+  if (visibility === "public") url.search = "";
+  url.searchParams.delete("k");
   url.searchParams.set("__v", c.env.VERSION?.id ?? "dev");
   return new Request(url.toString());
 }
 
 /**
- * One edge-cached read, for every route that has one. Only a 2xx is stored — a failure is
- * answered and forgotten, so the next request asks again; a cached error would look like
- * missing data for two minutes.
+ * How long a PARTIAL answer may be reused. Long enough that a stuck upstream cannot turn every
+ * refresh into a full recompute, short enough that a blip is gone before anyone asks why a
+ * section is empty.
+ */
+const PARTIAL_CACHE_SECONDS = 15;
+
+/** A 2xx worth keeping, and for how long. A bare Response from `produce` is never stored. */
+type Fresh = { response: Response; seconds: number };
+
+/** The usual answer of a keyed read: two minutes when complete, seconds when a part fell short. */
+const keep = (response: Response, partial?: boolean): Fresh => ({
+  response,
+  seconds: partial === true ? PARTIAL_CACHE_SECONDS : STATS_CACHE_SECONDS,
+});
+
+/** When the stored copy was made, so a hit can say how much of its life is left. */
+const STORED_AT = "x-sda-stored-at";
+
+/**
+ * One edge-cached read, for every route that has one. `produce` hands back either a Response
+ * to pass through untouched — a failure, answered and forgotten, so the next request asks
+ * again — or a `Fresh` answer to keep.
  *
  * TWO HEADERS, AND THE DIFFERENCE IS THE WHOLE POINT. The Cache API does not store a response
  * marked `private` — `cache.put` accepts it and keeps nothing. Every keyed route used to put
  * exactly such a response, so this cache never had a hit and each dashboard refresh paid the
- * full seven metered queries the comments above say it is here to save. Measured in workerd,
- * 2026-12-02: put with `private, max-age=120` → miss; with `public, max-age=120` → hit.
+ * full seven metered queries it is here to save. Measured in workerd, 2026-12-02: put with
+ * `private, max-age=120` → miss; with `public, max-age=120` → hit.
  *
  * So the STORED copy says `public` — it lives in this colo's cache under a key only this
- * Worker builds, behind the auth middleware — and what the CLIENT receives, hit or miss, says
- * what the route asked for. A keyed read never leaves here marked `public`.
+ * Worker builds, behind the auth middleware — and what the CLIENT receives says what the route
+ * asked for. A keyed read never leaves here marked `public`.
+ *
+ * A hit is sent with the time it has LEFT, not a fresh `max-age`: otherwise a browser that
+ * fetched a 119-second-old copy would hold it for another 120.
  */
 async function throughCache(
   c: Context<{ Bindings: Bindings }>,
   visibility: "private" | "public",
-  seconds: number,
-  produce: () => Promise<Response>,
+  produce: () => Promise<Response | Fresh>,
 ): Promise<Response> {
   const cache = caches.default;
-  const key = cacheKey(c);
-  const forClient = `${visibility}, max-age=${seconds}`;
+  const key = cacheKey(c, visibility);
 
   const cached = await cache.match(key);
   if (cached !== undefined) {
-    // A public route was stored with the very header it sends; nothing to rewrite.
-    if (visibility === "public") return cached;
     const hit = new Response(cached.body, cached);
-    hit.headers.set("cache-control", forClient);
+    const lifetime = Number(/max-age=(\d+)/.exec(cached.headers.get("cache-control") ?? "")?.[1] ?? 0);
+    const age = Math.floor((Date.now() - Number(cached.headers.get(STORED_AT) ?? 0)) / 1000);
+    hit.headers.set("cache-control", `${visibility}, max-age=${Math.max(0, lifetime - Math.max(0, age))}`);
+    hit.headers.delete(STORED_AT);
     return hit;
   }
 
-  const response = await produce();
-  if (!response.ok) return response;
+  const produced = await produce();
+  if (produced instanceof Response) return produced;
+  const { response, seconds } = produced;
   const stored = new Response(response.clone().body, response);
   stored.headers.set("cache-control", `public, max-age=${seconds}`);
+  stored.headers.set(STORED_AT, String(Date.now()));
   c.executionCtx.waitUntil(cache.put(key, stored));
-  response.headers.set("cache-control", forClient);
+  response.headers.set("cache-control", `${visibility}, max-age=${seconds}`);
   return response;
 }
 
@@ -222,11 +254,11 @@ app.get("/open", (c) => {
 });
 
 app.get("/open.json", (c) =>
-  throughCache(c, "public", OPEN_CACHE_SECONDS, async () => {
+  throughCache(c, "public", async () => {
     const response = c.json(await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now()));
     // Anyone may read it — that is the point — so anyone may fetch it from their own page too.
     response.headers.set("access-control-allow-origin", "*");
-    return response;
+    return { response, seconds: OPEN_CACHE_SECONDS };
   }),
 );
 
@@ -424,9 +456,9 @@ app.post("/hooks/mailroom", async (c) => {
  * a number that has not changed.
  */
 app.get("/v1/stats", (c) =>
-  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
+  throughCache(c, "private", async () => {
     const result = await fetchStats(c.env, askedDays(c));
-    return result.ok ? c.json(result.stats) : c.json(result.body, result.status);
+    return result.ok ? keep(c.json(result.stats), result.partial) : c.json(result.body, result.status);
   }),
 );
 
@@ -436,10 +468,10 @@ app.get("/v1/stats", (c) =>
  * metered, and this one makes three upstream calls rather than one.
  */
 app.get("/v1/overview", (c) =>
-  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
+  throughCache(c, "private", async () => {
     const result = await fetchOverview(c.env, askedDays(c), Date.now());
     return result.ok
-      ? c.json(result.overview)
+      ? keep(c.json(result.overview), result.partial)
       : c.json(result.body, result.status as 400 | 500 | 502);
   }),
 );
@@ -449,9 +481,9 @@ app.get("/v1/overview", (c) =>
  * запроса по требованию вместо постоянной платы на каждом рендере обзора.
  */
 app.get("/v1/network", (c) =>
-  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
+  throughCache(c, "private", async () => {
     const result = await fetchNetwork(c.env, askedDays(c));
-    return result.ok ? c.json(result.network) : c.json(result.body, result.status);
+    return result.ok ? keep(c.json(result.network), result.partial) : c.json(result.body, result.status);
   }),
 );
 
@@ -467,9 +499,9 @@ app.get("/v1/metric", async (c) => {
   if (name === undefined || name === "") {
     return c.json({ error: "name_required", message: "pass ?name=<metric from registry/sources.yaml>" }, 400);
   }
-  return throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
+  return throughCache(c, "private", async () => {
     const result = await fetchMetric(c.env, name, askedDays(c));
-    return result.ok ? c.json(result.metric) : c.json(result.body, result.status);
+    return result.ok ? keep(c.json(result.metric)) : c.json(result.body, result.status);
   });
 });
 
@@ -485,9 +517,9 @@ app.get("/v1/metric", async (c) => {
  * человеко-дней с установками — ровно та ошибка, от которой весь этот проект отгораживается.
  */
 app.get("/v1/retention", (c) =>
-  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
+  throughCache(c, "private", async () => {
     const result = await fetchRetention(c.env, askedDays(c), Date.now());
-    return result.ok ? c.json(result.retention) : c.json(result.body, result.status);
+    return result.ok ? keep(c.json(result.retention)) : c.json(result.body, result.status);
   }),
 );
 
@@ -496,14 +528,14 @@ app.get("/v1/retention", (c) =>
  * один запрос по требованию вместо восьмого на каждый рендер.
  */
 app.get("/v1/conversion", (c) =>
-  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
+  throughCache(c, "private", async () => {
     const rawMin = c.req.query("min_views");
     const result = await fetchConversion(
       c.env,
       askedDays(c),
       rawMin === undefined ? undefined : Math.trunc(Number(rawMin)),
     );
-    return result.ok ? c.json(result.conversion) : c.json(result.body, result.status);
+    return result.ok ? keep(c.json(result.conversion)) : c.json(result.body, result.status);
   }),
 );
 
@@ -513,7 +545,10 @@ app.get("/v1/conversion", (c) =>
  * ours. Keeping them on one endpoint would invite exactly that addition.
  */
 app.get("/v1/stores", async (c) => {
-  const { from, to } = storeWindow(Date.now(), askedDays(c));
+  const days = askedDays(c);
+  // storeWindow is date arithmetic: NaN or an absurd span throws inside toISOString.
+  if (!Number.isFinite(days) || days > MAX_WINDOW_DAYS) return c.json(badWindow().body, 400);
+  const { from, to } = storeWindow(Date.now(), days);
   const [totals, campaigns] = await Promise.all([
     readTotals(c.env.STORES, from, to),
     readCampaigns(c.env.STORES, from, to),

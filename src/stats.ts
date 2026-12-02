@@ -528,7 +528,12 @@ export function refuseRead(
 export async function fetchStats(
   env: StatsEnv,
   days: number,
-): Promise<{ ok: true; stats: Stats } | ({ ok: false } & StatsFailure)> {
+  /**
+   * `partial` is true when a secondary query failed and its section came back empty. It is
+   * beside the payload, not in it: the consumer sees the same shape as ever, and the edge
+   * cache is told not to keep an answer that a retry would improve.
+   */
+): Promise<{ ok: true; stats: Stats; partial?: boolean } | ({ ok: false } & StatsFailure)> {
   if (!Number.isInteger(days) || days < 1) {
     return badWindow();
   }
@@ -586,6 +591,7 @@ export async function fetchStats(
   const sources = parseRows(await totals.json());
   return {
     ok: true,
+    partial: [daily, campaigns, referrers, pages, countries, goals].some((r) => !r.ok),
     stats: {
       window_days: days,
       sampled: true,

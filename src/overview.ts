@@ -11,6 +11,7 @@ import { APPS, SITES } from "./registry.generated";
 import { readPageHistory, type PageHistoryRow } from "./rollup";
 import { LAG_DAYS, readSearch, readSearchDaily, type SearchTotal } from "./search/sync";
 import { readTotals, type StoreTotal } from "./stores/db";
+import { MAX_WINDOW_DAYS } from "./days";
 import { dayBefore, storeWindow, utcDay } from "./stores/schema";
 
 /** Сайты, на которые счётчик в принципе можно поставить. */
@@ -107,7 +108,7 @@ export async function fetchOverview(
   env: OverviewEnv,
   days: number,
   now: number,
-): Promise<{ ok: true; overview: Overview } | { ok: false; status: number; body: unknown }> {
+): Promise<{ ok: true; overview: Overview; partial?: boolean } | { ok: false; status: number; body: unknown }> {
   /**
    * Три независимые вещи, и раньше они шли по очереди: наши SQL, D1 и весь край. Итог был
    * суммой, хотя должен быть максимумом — ни одна из них не ждёт результата другой.
@@ -120,14 +121,14 @@ export async function fetchOverview(
   // Checked here, in fetchStats' own words, because the D1 windows below are date arithmetic:
   // `?days=nope` reached `new Date(NaN).toISOString()` and the whole route answered 500 before
   // fetchStats could say 400.
-  if (!Number.isInteger(days) || days < 1) return badWindow();
+  if (!Number.isInteger(days) || days < 1 || days > MAX_WINDOW_DAYS) return badWindow();
 
   const edge = readEdge(env, days, now);
   const d1 = readD1(env, days, now);
 
   // Край — best-effort: дашборд, показавший ничего из-за икоты чужого GraphQL, хуже дашборда,
   // который показал наши числа и честно сказал, что второй половины нет.
-  const [stats, { stores, search, searchDaily, history }, edgeResult] = await Promise.all([
+  const [stats, { stores, search, searchDaily, history, failed: d1Failed }, edgeResult] = await Promise.all([
     fetchStats(env, days),
     d1,
     // readEdge does not throw by design; this is the backstop that keeps a bug in it from being
@@ -142,6 +143,14 @@ export async function fetchOverview(
 
   return {
     ok: true,
+    // Any party that fell short: a section of ours, a D1 read, a zone. The payload already
+    // names the edge failures; this is for the cache, which must not pin an answer that the
+    // next request would improve.
+    partial:
+      stats.partial === true ||
+      d1Failed ||
+      edgeResult.zoneFailures.length > 0 ||
+      edgeResult.agentFailures.length > 0,
     overview: {
       stats: stats.stats,
       coverage,
@@ -171,11 +180,14 @@ export async function fetchOverview(
  */
 async function readD1(env: OverviewEnv, days: number, now: number) {
   const db = env.STORES;
+  // An unbound database is configuration and stays that way; a THROWN read is a blip.
+  let failed = false;
   const soft = async <T>(read: (db: D1Database) => Promise<T[]>): Promise<T[]> => {
     if (db === undefined) return [];
     try {
       return await read(db);
     } catch {
+      failed = true;
       return [];
     }
   };
@@ -193,7 +205,7 @@ async function readD1(env: OverviewEnv, days: number, now: number) {
     soft((d) => readSearchDaily(d, searchFrom, searchTo)),
     soft<PageHistoryRow>((d) => readPageHistory(d, dayBefore(today, span), today)),
   ]);
-  return { stores, search, searchDaily, history };
+  return { stores, search, searchDaily, history, failed };
 }
 
 /** Cloudflare's page views beside ours, one row per zone that could be read. */

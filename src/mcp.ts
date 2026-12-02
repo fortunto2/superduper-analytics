@@ -597,6 +597,12 @@ export async function handleMcp(request: Request, env: McpEnv, now: number): Pro
     return rpcError(null, -32700, "Parse error", version);
   }
 
+  // `null` is valid JSON and used to throw on the destructuring below (a bare 500); an array
+  // has no `id`, so a batch was acknowledged with 202 and every request in it dropped.
+  if (message === null || typeof message !== "object" || Array.isArray(message)) {
+    return rpcError(null, -32600, "Invalid Request: one JSON-RPC object per POST, batches are not supported", version);
+  }
+
   const { id, method, params } = message;
   if (id === undefined) return new Response(null, { status: 202 });
 

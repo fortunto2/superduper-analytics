@@ -140,7 +140,7 @@ export function parseStoreClicks(payload: unknown): StoreClick[] {
 export async function fetchNetwork(
   env: StatsEnv,
   days: number,
-): Promise<{ ok: true; network: Network } | ({ ok: false } & StatsFailure)> {
+): Promise<{ ok: true; network: Network; partial?: boolean } | ({ ok: false } & StatsFailure)> {
   const refused = refuseRead(env, days, `the hot store keeps ${RETENTION_DAYS} days`);
   if (refused !== undefined) return refused;
 
@@ -152,6 +152,8 @@ export async function fetchNetwork(
 
   return {
     ok: true,
+    // The store-click query failed and its list is empty: true now, better on a retry.
+    partial: !clicks.ok,
     network: {
       window_days: days,
       edges: parseEdges(await referrers.json()),

@@ -133,17 +133,113 @@ describe("the edge cache in front of every keyed read", () => {
       expect(await second.json()).toEqual(await first.json());
       // Stored as public, because nothing else is stored at all — but never SENT as public.
       expect(first.headers.get("cache-control")).toBe("private, max-age=120");
-      expect(second.headers.get("cache-control")).toBe("private, max-age=120");
+      // A hit says how long it has left: 120, or a second or two under on a slow machine.
+      expect(second.headers.get("cache-control")).toMatch(/^private, max-age=1[012]\d$/);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("never stores a failure — the next request must ask again", async () => {
-    const res = await stats("?days=nope");
+  const sql = (answer: (query: string) => Response) => {
+    const upstream = vi.fn(async (_url: string, init?: RequestInit) => answer(String(init?.body)));
+    vi.stubGlobal("fetch", upstream);
+    return upstream;
+  };
+  const rows = () => new Response(JSON.stringify({ data: [] }));
+  const keyed = (path: string) => SELF.fetch(`https://analytics.example${path}&k=${env.DASHBOARD_KEY}`);
+
+  it("never stores a failure — the next request asks the store again", async () => {
+    // Counted upstream: a cached 502 and a recomputed 502 look the same from outside.
+    const upstream = sql(() => new Response("down", { status: 500 }));
+    try {
+      const first = await keyed("/v1/network?days=6");
+      expect(first.status).toBe(502);
+      expect(first.headers.get("cache-control")).toBeNull();
+      const asked = upstream.mock.calls.length;
+      expect((await keyed("/v1/network?days=6")).status).toBe(502);
+      expect(upstream.mock.calls.length).toBeGreaterThan(asked);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a PARTIAL answer for seconds, not minutes", async () => {
+    // Totals answer, every other section is refused: a 200 with empty lists. Once the cache
+    // really stored things, that answer was pinned for two minutes after the store recovered.
+    sql((query) => (query.includes("GROUP BY source, platform") ? rows() : new Response("slow down", { status: 429 })));
+    try {
+      const res = await keyed("/v1/stats?days=11");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe("private, max-age=15");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("tells a hit how long it has left, and keeps its bookkeeping to itself", async () => {
+    sql(rows);
+    try {
+      await keyed("/v1/network?days=4");
+      const hit = await keyed("/v1/network?days=4");
+      const left = Number(/max-age=(\d+)/.exec(hit.headers.get("cache-control") ?? "")?.[1]);
+      expect(hit.headers.get("cache-control")).toMatch(/^private, max-age=\d+$/);
+      expect(left).toBeGreaterThan(100);
+      expect(left).toBeLessThanOrEqual(120);
+      expect(hit.headers.get("x-sda-stored-at")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not put the shared key into the cache key", async () => {
+    // The same read asked with ?k= and with a bearer token is one cache entry.
+    const upstream = sql(rows);
+    try {
+      await keyed("/v1/network?days=3");
+      const asked = upstream.mock.calls.length;
+      const res = await SELF.fetch("https://analytics.example/v1/network?days=3", {
+        headers: { authorization: `Bearer ${env.DASHBOARD_KEY}` },
+      });
+      expect(res.status).toBe(200);
+      expect(upstream.mock.calls.length).toBe(asked);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not let a query string dodge the cache on the public page", async () => {
+    // /open.json takes no parameters; ?x=1, ?x=2 … used to be a recompute each, on a route
+    // anyone may call, against a metered budget.
+    const upstream = vi.fn(async (url: string) =>
+      String(url).includes("/analytics_engine/sql") ? rows() : new Response("nope", { status: 500 }),
+    );
+    vi.stubGlobal("fetch", upstream);
+    try {
+      await SELF.fetch("https://analytics.example/open.json");
+      const asked = upstream.mock.calls.length;
+      expect(asked).toBeGreaterThan(0);
+      const busted = await SELF.fetch("https://analytics.example/open.json?bust=1");
+      expect(busted.status).toBe(200);
+      expect(upstream.mock.calls.length).toBe(asked);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("a window no Date can hold", () => {
+  const keyed = (path: string) => SELF.fetch(`https://analytics.example${path}&k=${env.DASHBOARD_KEY}`);
+
+  it.each(["nope", "1e12"])("/v1/stores?days=%s answers 400, not a thrown RangeError", async (days) => {
+    const res = await keyed(`/v1/stores?days=${days}`);
     expect(res.status).toBe(400);
-    expect(res.headers.get("cache-control")).toBeNull();
-    expect((await stats("?days=nope")).status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "bad_window" });
+  });
+
+  it("/v1/overview answers 400 for a billion days", async () => {
+    const res = await keyed("/v1/overview?days=1000000000");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "bad_window" });
   });
 });
 

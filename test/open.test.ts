@@ -42,7 +42,8 @@ describe("the public routes", () => {
     // The cached copy must keep both headers: a hit that lost CORS would break every embed.
     const again = await SELF.fetch("https://analytics.example/open.json");
     expect(again.headers.get("access-control-allow-origin")).toBe("*");
-    expect(again.headers.get("cache-control")).toBe("public, max-age=900");
+    // A hit says how long it has LEFT, so this is 900 or a second or two under.
+    expect(again.headers.get("cache-control")).toMatch(/^public, max-age=(900|89\d)$/);
     const body = (await res.json()) as { products: unknown[]; source: string };
     // Named, so a reader never has to guess whose arithmetic produced the numbers.
     expect(body.source).toBe("own-counter");

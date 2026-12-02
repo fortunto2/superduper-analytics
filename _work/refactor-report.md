@@ -115,12 +115,47 @@ Skipped, with reasons:
 - **Validate `days` at the HTTP boundary.** `fetchOverview` has two callers and `fetchStats`
   deliberately accepts > 90 days, so the check stays in the function that does the arithmetic.
 
+## Second review (two more `/code-review` runs, after the cache fix)
+
+Both confirmed the refactor itself preserves behaviour. Their findings were about the cache fix
+and code beside it. One commit, `review 2`.
+
+Fixed:
+- **Introduced by `fix(cache)`: a degraded 200 was pinned for two minutes.** `fetchStats`,
+  `fetchNetwork` and `fetchOverview` answer 200 with empty sections when a secondary query, a
+  D1 read or a zone fails. Harmless while the cache stored nothing; once it worked, a
+  one-second blip showed as an empty panel for 120 s. Each now reports `partial` beside its
+  payload (not in it — the API shape is unchanged), and a partial answer is kept 15 s.
+- **A cache hit sent a fresh `max-age=120`**, so a browser could hold a 119-second-old copy for
+  another 120. A hit now carries the time it has left.
+- **The shared key was part of the cache key** (`?k=`). Removed: the lookup runs after auth.
+- **`/open.json?x=1`, `?x=2` … each recomputed seven metered reads** on a route anyone may
+  call (older than this branch). The public route's key ignores the query.
+- **`/v1/overview?days=1000000000` and `/v1/stores?days=nope` answered 500** (older than this
+  branch; the first review's fix covered only NaN on overview). `MAX_WINDOW_DAYS` in `days.ts`.
+- **MCP: body `null` was a 500, a JSON-RPC batch was acknowledged with 202 and dropped**
+  (older than this branch). Both now answer `-32600 Invalid Request`.
+- Tests: "never stores a failure" could not fail (now counts upstream calls); the metric-slot
+  list is scrubbed from the tool snapshot; `daysBetween`'s silent 400-day cap is documented.
+
+Not fixed, yours to decide:
+- **`DASHBOARD_KEY` is compared with `===`** in `index.ts` and `mcp.ts`, not in constant time.
+  Real, old, hard to exploit over the internet; a security change deserves its own commit and
+  your eyes, not a line in a refactor.
+- **`retention` and `conversion` MCP texts have no blank lines between sections** — a
+  `.filter(line => line !== "")` meant for the TRUNCATED placeholder eats the spacers. Old,
+  cosmetic, and pinned by the snapshot now; fixing it is a wording change plus `vitest -u`.
+- **The overview snapshot contains `name`/`domain`/`url` of visaphoto and agentboard.** It
+  breaks only if those two registry lines change.
+- Rejected as false: "`truthInput` throwing gives a stack trace" — `truth()` runs inside the
+  CLI's top-level try/catch, which prints one line and exits 1.
+
 ## Checks, before → after
 
 | Check | Before | After |
 |---|---|---|
 | `make check` | green | green, same counts, same snippet size |
-| tests | 27 files / 452 | green — 32 files / 526 tests (`--maxWorkers=2`, first try) |
+| tests | 27 files / 452 | green — 32 files / 537 tests (`--maxWorkers=2`) |
 | `make integration` | green | green, output byte-identical |
 | typecheck (example env) | 0 errors | 0 errors |
 | longest function | `handleMcp` 405 | `runYoutubeTool` 140 (untouched) |

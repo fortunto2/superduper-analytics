@@ -94,7 +94,7 @@ Averages are weighted by the sampling interval; an unweighted one would be quiet
 
 exports[`every tool, word for word > metric {"name":"no_such_metric"} > isError 1`] = `true`;
 
-exports[`every tool, word for word > metric {"name":"no_such_metric"} > text 1`] = `"Could not read the store: {"error":"no_slot","message":"\\"no_such_metric\\" has no double slot; aggregating it is not possible in the hot store","available":["days_since_first","items_total","content_seconds","render_seconds"]}"`;
+exports[`every tool, word for word > metric {"name":"no_such_metric"} > text 1`] = `"Could not read the store: {"error":"no_slot","message":"\\"no_such_metric\\" has no double slot; aggregating it is not possible in the hot store","available":[…]}"`;
 
 exports[`every tool, word for word > network {"days":3} > isError 1`] = `false`;
 

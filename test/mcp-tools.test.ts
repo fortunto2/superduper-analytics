@@ -66,7 +66,9 @@ async function call(name: string, args: Record<string, unknown> = {}) {
 const stable = (text: string | undefined) =>
   (text ?? "")
     .replace(/\d+ of our hostnames/, "N of our hostnames")
-    .replace(/on \d+ of \d+ registered sites/, "on N of M registered sites");
+    .replace(/on \d+ of \d+ registered sites/, "on N of M registered sites")
+    // The list of metric slots grows by one line of YAML at a time.
+    .replace(/"available":\[[^\]]*\]/, '"available":[…]');
 
 // list_products is absent on purpose: its text is the registry, and test/mcp.test.ts covers it.
 const CALLS: [string, Record<string, unknown>][] = [
