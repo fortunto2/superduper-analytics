@@ -19,6 +19,7 @@
  * сильнее, чем быстрее продукт растёт. Такие установки считаются отдельно (`too_new`) и в долю
  * не входят. Это то, чем честная метрика отличается от той, что красиво падает на релизе.
  */
+import { DAY_MS, dayBefore, utcDay } from "./days";
 import { RETENTION_DAYS } from "./schema";
 import {
   askSql,
@@ -248,14 +249,9 @@ export function foldInstalls(days: InstallDay[]): InstallRow[] {
   return [...byInstall.values()];
 }
 
-/** YYYY-MM-DD в UTC, ровно как `toDate(timestamp)` на той стороне. */
-function utcDay(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
-
 /** Дата плюс сутки, строкой. Через UTC-миллисекунды, чтобы переход месяца не пришлось помнить. */
 function addDays(day: string, count: number): string {
-  return utcDay(Date.parse(`${day}T00:00:00Z`) + count * 86_400_000);
+  return dayBefore(day, -count);
 }
 
 function median(values: number[]): number {
@@ -274,8 +270,8 @@ function median(values: number[]): number {
  * тест обязан уметь её проверить, не двигая системное время.
  */
 export function summarize(installs: InstallRow[], now: number): RetentionRow[] {
-  const cutoff = utcDay(now - MATURITY_DAYS * 86_400_000);
-  const activeFrom = utcDay(now - ACTIVE_WINDOW_DAYS * 86_400_000);
+  const cutoff = utcDay(now - MATURITY_DAYS * DAY_MS);
+  const activeFrom = utcDay(now - ACTIVE_WINDOW_DAYS * DAY_MS);
   const today = utcDay(now);
 
   const groups = new Map<string, InstallRow[]>();

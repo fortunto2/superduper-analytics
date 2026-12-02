@@ -11,6 +11,7 @@
  *   - two people behind one NAT with the same browser collide, and that is accepted — this
  *     answers "roughly how many people today", not "which people".
  */
+import { utcDay } from "./days";
 
 /** 16 hex characters. Enough that collisions are the NAT case, short enough to stay cheap. */
 const ID_LENGTH = 16;
@@ -18,9 +19,7 @@ const ID_LENGTH = 16;
 const utf8 = new TextEncoder();
 
 /** UTC, so the rotation point does not move with the visitor's timezone. */
-export function utcDay(now: number): string {
-  return new Date(now).toISOString().slice(0, 10);
-}
+export { utcDay };
 
 /**
  * Returns undefined when there is no salt: a hash with a guessable salt would be reversible

@@ -22,6 +22,7 @@
  * with a REASON attached to the zone they cost. An empty list used to mean both "no zones"
  * and "the request failed", and every verdict built on it inherited the ambiguity.
  */
+import { DAY_MS, utcDay } from "./days";
 
 const API = "https://api.cloudflare.com/client/v4";
 
@@ -78,11 +79,6 @@ const QUERY = `query($ids:[string!],$since:Date!,$until:Date!,$limit:uint64!){
     }
   }}
 }`;
-
-/** `YYYY-MM-DD`, which is what the GraphQL Date scalar wants. */
-export function isoDay(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
 
 /**
  * A site belongs to a zone when its host is the zone or sits under it. Longest match wins, so
@@ -204,8 +200,8 @@ async function fetchZoneBatch(
           // Exactly `days` dates, today included. One more is not harmless: Cloudflare refuses
           // any range wider than 52w1d, so a 365-day window spanning 366 dates was refused
           // outright and the one-year button never had edge data.
-          since: isoDay(now - (days - 1) * 86_400_000),
-          until: isoDay(now),
+          since: utcDay(now - (days - 1) * DAY_MS),
+          until: utcDay(now),
           // One row per day in the window. A fixed 90 used to cut the one-year view down to its
           // OLDEST ninety days while a young zone returned all of its own — two windows in one
           // table, with nothing saying so.

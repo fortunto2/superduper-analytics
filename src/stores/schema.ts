@@ -11,6 +11,7 @@
  * "people on the landing page" and "installs" are different things counted by different parties
  * with different definitions of a day.
  */
+import { dayBefore, daysBetween, utcDay } from "../days";
 
 /**
  * The metric names we normalise onto. Apple and Google each invent their own; the mapping lives
@@ -76,15 +77,12 @@ export type StoreRow = {
  */
 export const RESTATEMENT_DAYS = 7;
 
-/** `YYYY-MM-DD` in UTC. Store days are UTC days; the local clock never enters into it. */
-export function utcDay(ms: number): string {
-  return new Date(ms).toISOString().slice(0, 10);
-}
-
-/** The day `n` days before `day`, staying in UTC. */
-export function dayBefore(day: string, n: number): string {
-  return utcDay(Date.parse(`${day}T00:00:00Z`) - n * 86_400_000);
-}
+/**
+ * Store days are UTC days; the local clock never enters into it. The helpers live in
+ * src/days.ts and are re-exported because everything that reads a store report imports them
+ * from here.
+ */
+export { dayBefore, daysBetween, utcDay };
 
 /**
  * Насколько отстают отчёты магазина от сегодняшнего дня. App Analytics кладёт день D в инстанс
@@ -100,14 +98,3 @@ export function storeWindow(now: number, days: number): { from: string; to: stri
   return { from: dayBefore(to, Math.max(1, days) - 1), to };
 }
 
-/** Every day from `from` to `to` inclusive. Empty if `from` is after `to`, never infinite. */
-export function daysBetween(from: string, to: string): string[] {
-  const out: string[] = [];
-  const end = Date.parse(`${to}T00:00:00Z`);
-  for (let t = Date.parse(`${from}T00:00:00Z`); t <= end; t += 86_400_000) {
-    out.push(utcDay(t));
-    // A malformed range must not spin the Worker until it is killed by the runtime.
-    if (out.length >= 400) break;
-  }
-  return out;
-}
