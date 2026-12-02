@@ -231,3 +231,23 @@ Listed at the time as not fixed:
 - The edge cache never stored a keyed response (fixed, commit 13) and `/v1/overview` answered
   500 to a non-numeric window (fixed, commit 12).
 - `index.ts` strips `Bearer ` case-sensitively, `mcp.ts` case-insensitively. Not changed.
+
+## After the run: merged, deployed, and what production taught (2026-12-02, with Rustam)
+
+- Merged to `main` by fast-forward and pushed, on Rustam's word. Deployed twice:
+  `49b057cf`, then `cece55bc`. Previous version, for rollback: `6e63a1fc`.
+- **The first deploy carried a bug of mine, caught by the smoke test within minutes.** A cache
+  hit read the entry's lifetime from its `Cache-Control`, and on the real zone Cloudflare
+  rewrites that header to the Browser Cache TTL: `/open.json` hits answered `max-age=14398`.
+  workerd has no zone and showed 900. Fixed in `1addf63`: the lifetime travels in our own
+  header and is enforced in the Worker. Verified live: miss 900, hit 897, `?bust=` 894.
+  Lesson for this repo: a cache change is not verified until it has been read back through the
+  real zone.
+- **Reading production found a counting error, fixed in `e1c0aa9`:** ids on `platform = server`
+  rows (one per Mailroom email, MCP connection, agent request) were counted as people and as
+  installs. Live after deploy: 7-day people-days 3725 → 1964; the three server rows left the
+  retention table.
+- `make truth` against production D1: 17 sites read, 0 findings.
+- Known and left: server rows print "people 0+" when sampling was active (the `+` is about
+  sampling, the zero is by definition). `own_daily` in D1 keeps the inflated `people` already
+  archived for `platform = server` on mailing days.
