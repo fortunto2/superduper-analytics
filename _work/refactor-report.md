@@ -1,0 +1,167 @@
+# Refactor report — superduper-analytics
+
+Branch `fortunto2/refactor-analytics`, base `main` @ `797bda4`. 2026-12-02, unattended run.
+Nothing merged, pushed to main, deployed or migrated. No secrets or `.dev.vars` touched.
+
+**Read this first.** Twelve of the thirteen code commits preserve behaviour. One does not, on
+purpose: `fix(cache)` (last code commit) makes the edge cache in front of `/v1/*` actually
+store responses. It never did. Details under "Review", and it is a separate commit so it can
+be dropped alone.
+
+## Baseline (before the first change)
+
+| Check | Result |
+|---|---|
+| `make check` | green — 21 sites, 18 apps, 32 sources, 4 metric slots; snippet 2665 raw / 1182 brotli |
+| `pnpm vitest run` | green — 27 files, 452 tests |
+| `make integration` | green — 9 events replayed, 0 rejected |
+| `make typecheck` | **red on a clean checkout** — 16 × `TS2339` (`ANON_SALT`, `DASHBOARD_KEY`, `CF_API_TOKEN` missing on `Env`) |
+| `make lint`, `make format` | not runnable — eslint and prettier are not installed (CLAUDE.md says so) |
+
+The typecheck red is environmental, not a code fault: `wrangler types` reads secret NAMES from
+`.dev.vars`, which a fresh worktree does not have. With
+`pnpm wrangler types --path=worker-configuration.d.ts --env-file=.dev.vars.example` the same
+tree typechecks clean, and that is the form used for every check below. I did not change the
+Makefile or create `.dev.vars`. Still red as shipped; see "Left".
+
+## What changed, per commit
+
+Contract files are byte-identical to main: `src/schema.ts`, `src/ingest.ts`, `src/sinks/`,
+`src/snippet.ts`, `src/registry.generated.ts`, `db/`, `registry/`. `make integration` output
+(the exact data points `writeDataPoint` would receive) is byte-identical to the baseline run.
+
+1. **`ea8b107` index: one `throughCache`.** Seven routes repeated the same
+   match / put / cache-control block. One helper; a failure is still never stored. Test for the
+   header and for failures not being cached.
+2. **`ced9551` mcp: one function per tool.** `handleMcp` was 405 lines (limit 150): JSON-RPC,
+   auth and the text of twelve tools in one switch. Now 85 lines of protocol; each tool returns
+   `{ text, isError }`, and the overview-backed ones are pure functions of the overview.
+   `test/mcp-tools.test.ts` pins every tool's text; the snapshot was written by the OLD code.
+3. **`20423c7` NUL bytes.** `retention.ts` and `conversion.ts` held three raw `0x00` bytes as
+   map-key separators. Same runtime byte, now written `\0`. Before this, `grep` and `git diff`
+   treated both files as binary: `grep fetchRetention src/` returned nothing.
+4. **`5274ac6` stats: shared read gates.** 10 copies of the `days` check before SQL
+   interpolation → `assertWindowDays`; 10 copies of the `{ data }` header → `sqlRows`; 3
+   identical fetch preambles → `refuseRead`; 5 `sql_api_failed` bodies → `sqlApiFailed`.
+   `test/read-refusals.test.ts` pins full bodies (old tests looked only at `error`); its 26
+   reader cases passed against the code before the commit.
+5. **`d21c8d9` dead code.** `readSeries`, `DASHBOARD_CACHE_SECONDS` (+ its unused import),
+   `byDay` inside the dashboard script, a stale `RETENTION_DAYS` import. Each had one
+   occurrence in src/cli/test/docs: its definition.
+6. **`bd97625` days.** `utcDay` existed four times (once as `isoDay`). `src/days.ts` owns
+   `utcDay`, `dayBefore`, `daysBetween`; `stores/schema.ts` and `anon.ts` re-export, so no
+   importer moved.
+7. **`3c7d50c` truth.** `cli/main.ts` built four SQL strings whose windows belong to rules in
+   `src/truth.ts`. `truthQueries` / `truthInput` are pure and tested; the CLI keeps wrangler and
+   the clock. SQL text compared equal to the old inline builder.
+8. **`f73095e` test(mcp).** Removed registry counts from the tool snapshots — as first written
+   they would have failed on every new site in `registry/sources.yaml`.
+9. **`eede062` overview.** `fetchOverview` 180 → 50 lines: `readD1` (one `soft()` instead of
+   four try/catch blocks), `coverageOf`, `withSiteFacts`. `test/overview-assembly.test.ts`
+   seeds D1 and pins the payload and each read's day window; snapshot written by the OLD code.
+10. **`2f943a0` jwt.** `b64url` and PEM→DER were duplicated in the Google and App Store token
+    code. `src/jwt.ts`. Neither token had any test; `test/jwt.test.ts` signs with a generated
+    key and verifies signature and claims with the public half.
+11. **`0ddf96c` index.** The `/go` event object moved to `goEvent()` in `go.ts`; the two
+    identical `/dashboard` middlewares became one loop.
+
+## Review (`/code-review high` on the branch diff)
+
+No correctness regression from the refactor was found. Six findings; what was done with each:
+
+12. **`acc7332` — fixed, older than this branch.** `/v1/overview?days=nope` threw a 500:
+    the D1 window arithmetic reached `new Date(NaN).toISOString()` before `fetchStats` could
+    answer 400. `fetchOverview` now answers `400 bad_window` first, same body. Test added.
+    Same commit: three nits (indentation in `coverageOf`, `truth.ts`'s private `daysBetween`
+    renamed `daysApart`, test imports moved to the top).
+13. **`fix(cache)` — fixed, older than this branch, and the largest finding of the run.**
+    Every keyed read was stored with `Cache-Control: private, max-age=120`. The Cache API does
+    not store a `private` response. Measured in workerd: `put` private → `match` misses;
+    `put` public → hits. So the cache in front of `/v1/stats`, `/v1/overview`, `/v1/network`,
+    `/v1/metric`, `/v1/retention`, `/v1/conversion` never had a hit, and every dashboard
+    refresh re-ran the metered queries (7 for the overview, against 10k reads/day) that the
+    comments say the cache protects. Now the stored copy is `public`, and the client gets the
+    route's own header on hit and miss — a keyed read never leaves marked `public`.
+    The test counts upstream calls across two identical reads and goes red if the stored copy
+    is made `private` again (checked by hand). `/open.json` was already `public` and did cache.
+    *Measured here* in workerd/miniflare, *not* against production.
+- **Not done:** drop the `utcDay`/`dayBefore` re-exports and import from `src/days.ts`
+  everywhere (15 importers; churn, no behaviour). Parametrise the cache test over all seven
+  routes (the helper is one function; `/v1/network` and `/open.json` are covered).
+
+## Checks, before → after
+
+| Check | Before | After |
+|---|---|---|
+| `make check` | green | green, same counts, same snippet size |
+| tests | 27 files / 452 | green — 32 files / 526 tests (`--maxWorkers=2`, first try) |
+| `make integration` | green | green, output byte-identical |
+| typecheck (example env) | 0 errors | 0 errors |
+| longest function | `handleMcp` 405 | `runYoutubeTool` 140 (untouched) |
+| files grep cannot read | 2 | 0 |
+
+## Left, and why
+
+- **`make typecheck` on a clean checkout is still red.** The fix is one line in the Makefile
+  (`--env-file=.dev.vars.example` when `.dev.vars` is absent), but `gen` also feeds `deploy`,
+  and changing what types a deploy is checked against is not a refactor. Yours to decide.
+- **`MAILROOM_WEBHOOK_SECRET` is read through `env as unknown as {…}`** in `index.ts` because
+  the name is missing from `.dev.vars.example`. Adding it there removes the cast. Env files
+  were off limits for this run.
+- **`POST /hooks/mailroom` (36 lines) and `POST /e` (56 lines) still hold policy in the route**
+  — header fallbacks, the per-email anon, the origin filter. Both are under every limit and
+  both are the ingest path; moving them is a behaviour risk with no test seam that would catch
+  a header-order mistake. Worth doing together with a hook-level test, not blind.
+- **`rollupDay` / `rollupPages` share a preamble, and `page_daily` is upserted from two places**
+  (`rollup.ts`, `ga/sync.ts`). Left alone on purpose: this is the archive path, Analytics
+  Engine deletes its source after 90 days, and a subtle mistake here is unrecoverable.
+- **D1 batching is inconsistent** — only `youtube/sync.ts` chunks at 400; the others send one
+  `db.batch`, which `stores/db.ts` documents as a deliberate single transaction. Unifying
+  would change transaction boundaries. Not a refactor.
+- **`readOwnHistory` and `findSilent` (`rollup.ts`) are reached only by tests.** Tested reads
+  with an obvious future caller; deleting them is a product call.
+- **~90 symbols are exported but used only in their own file.** Mostly return types. Un-exporting
+  them is churn across 25 files for no behaviour or readability gain.
+- **YouTube SQL lives in `stats.ts`** (`buildYoutubeVisitsQuery`, `buildCampaignQuery`), and
+  `ga/sync.ts` imports `googleToken` from `search/console.ts`. Layering smells, each a small
+  move; skipped for time.
+- **Two GraphQL POST helpers** (`zones.ts`, `agents.ts`) and three inline "error to string"
+  copies. The failure messages differ and are user-visible.
+- **`esc` / `fmt` are duplicated inside the dashboard and open-page script strings.** They are
+  page text under a "no backslashes, no backticks" constraint; sharing them means string
+  splicing in two public pages.
+- **`docs/ARCHITECTURE.md`** draws `stats.ts` above `index.ts` and names `sinks/pipeline.ts`,
+  which is v2 and does not exist yet. Not touched.
+
+## Risks for whoever merges
+
+1. **The dashboard page changed by one deleted function** (`byDay`, never called). The page's
+   script-syntax test passes; nobody looked at it in a browser in this run.
+2. **The cache now works, which is new in production.** After a deploy, `/v1/*` answers can be
+   up to 120 s old, per URL including `?k=` and the deployment id. That was always the stated
+   design, but nobody has lived with it. If a number on the dashboard seems stuck, this is
+   why. To ship the refactor without it, drop the last code commit (`fix(cache)`).
+   Also: `throughCache` stores "only a 2xx" — a future reader returning 200 with an error body
+   would be cached for two minutes.
+3. **`cli truth` now throws on a short D1 answer instead of calling `fail()` directly.** The
+   top-level catch prints the same one line and exits 1; `make truth` itself was NOT run (it
+   reads production D1).
+4. **Tests are timing-sensitive under load.** During the run the Mac sat at load average
+   200+; a full `vitest run` took 60–120 s instead of 28 s and individual `SELF.fetch` tests hit
+   the 5 s default timeout — including one that predates this branch
+   (`hides the dashboard behind the key`). Every such failure passed on rerun and in isolation.
+   With `--maxWorkers=2` the full suite was green first try.
+5. **Snapshots.** Two new `.snap` files. A deliberate wording change in an MCP tool now needs
+   `vitest -u`; that is the point, but it is new friction.
+6. **Nothing was deployed.** The Worker behaviour is asserted by tests in workerd, not by a
+   request to production.
+
+## Found along the way
+
+- Raw NUL bytes in two source files (fixed, commit 3).
+- `googleToken` and `ascToken` had no tests at all (fixed, commit 10).
+- Error message wording had already drifted between readers ("the hot store keeps 90 days" vs
+  "Analytics Engine keeps 90 days; ask the archive…"). Kept as is, now pinned.
+- The edge cache never stored a keyed response (fixed, commit 13) and `/v1/overview` answered
+  500 to a non-numeric window (fixed, commit 12).
+- `index.ts` strips `Bearer ` case-sensitively, `mcp.ts` case-insensitively. Not changed.

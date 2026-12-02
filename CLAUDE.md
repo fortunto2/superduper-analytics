@@ -47,6 +47,8 @@ src/schema.ts        the event contract — everything derives from it
 src/ingest.ts        validate → enrich. Pure: no I/O, no clock, no Cloudflare types
 src/registry.ts      is this source allowed — reads the generated list, never YAML
 src/anon.ts          the per-day edge-derived id. Nothing is stored on the device
+src/days.ts          UTC days as YYYY-MM-DD: the one formatter every store keys on
+src/jwt.ts           base64url and PEM→DER, shared by the Google and App Store tokens
 src/snippet.ts       the web counter, served at /sda.js. A string, not a build artefact
 src/sinks/           where events land. Dumb by design: positions, nothing else
 src/stats.ts         reads the hot store over the SQL API. Never writes; сюда же /v1/metric
