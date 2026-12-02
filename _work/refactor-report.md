@@ -89,6 +89,32 @@ No correctness regression from the refactor was found. Six findings; what was do
   everywhere (15 importers; churn, no behaviour). Parametrise the cache test over all seven
   routes (the helper is one function; `/v1/network` and `/open.json` are covered).
 
+## Simplify pass (`/simplify`, four read-only reviewers)
+
+One commit, behaviour-preserving, full suite green after it (526 tests, replay identical).
+
+- `badWindow()` — the `bad_window` body was still written out four times (three in `stats.ts`,
+  one in the new `fetchOverview` guard).
+- `refuseRead` got its default sentence; `retention` and `conversion` no longer pass the same
+  string and no longer import `RETENTION_DAYS` just to build it.
+- Removed `RetentionFailure`, `ConversionFailure`, `NetworkFailure` (aliases of `StatsFailure`,
+  each used once, in its own file) and the `addDays` wrapper in `retention.ts`.
+- `index.ts`: `windowDays` renamed `askedDays` — `mcp.ts` has a `windowDays` that clamps, and
+  the two must not be mistaken for one. A public cache hit is returned as stored.
+- `anon.ts` no longer re-exports `utcDay`; `readD1` lost a guard that could not fire.
+- Comments that described the diff ("seven routes carried…") now describe the code.
+
+Skipped, with reasons:
+- **Move the SQL-API plumbing out of `stats.ts`** (`askSql`, `sqlRows`, `assertWindowDays`,
+  `refuseRead`, `sqlApiFailed`, `StatsEnv`) into its own module. Right, but ~10 files of pure
+  moves; do it next time `stats.ts` is opened, with the `stores/schema` re-exports.
+- **One shared D1 schema bootstrap for tests.** Four copies now (three predate the branch);
+  extracting it means editing three old test files outside this diff.
+- **One dispatch table for all MCP tools** with a lazily fetched overview. More general, not
+  needed; the current if-chain states the rule that cheap tools never trigger the overview.
+- **Validate `days` at the HTTP boundary.** `fetchOverview` has two callers and `fetchStats`
+  deliberately accepts > 90 days, so the check stays in the function that does the arithmetic.
+
 ## Checks, before → after
 
 | Check | Before | After |

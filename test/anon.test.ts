@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { deriveAnon, utcDay } from "../src/anon";
+import { deriveAnon } from "../src/anon";
+import { utcDay } from "../src/days";
 import { ingest } from "../src/ingest";
 
 const SALT = "a-long-random-salt";

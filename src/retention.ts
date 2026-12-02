@@ -20,7 +20,6 @@
  * не входят. Это то, чем честная метрика отличается от той, что красиво падает на релизе.
  */
 import { DAY_MS, dayBefore, utcDay } from "./days";
-import { RETENTION_DAYS } from "./schema";
 import {
   askSql,
   assertWindowDays,
@@ -167,7 +166,6 @@ export type Retention = {
   rows: RetentionRow[];
 };
 
-export type RetentionFailure = StatsFailure;
 
 /**
  * Одна строка на установку, агрегация — в TypeScript.
@@ -249,10 +247,6 @@ export function foldInstalls(days: InstallDay[]): InstallRow[] {
   return [...byInstall.values()];
 }
 
-/** Дата плюс сутки, строкой. Через UTC-миллисекунды, чтобы переход месяца не пришлось помнить. */
-function addDays(day: string, count: number): string {
-  return dayBefore(day, -count);
-}
 
 function median(values: number[]): number {
   if (values.length === 0) return 0;
@@ -305,8 +299,8 @@ export function summarize(installs: InstallRow[], now: number): RetentionRow[] {
       cohorts: COHORT_DAYS.map((day) => {
         // Спрашивать можно только тех, у кого этот день уже наступил. Остальные не «не
         // вернулись» — их просто ещё не о чем спрашивать, и в знаменателе им не место.
-        const eligible = rows.filter((r) => addDays(r.first_day, day) <= today);
-        const returned = eligible.filter((r) => r.days.has(addDays(r.first_day, day)));
+        const eligible = rows.filter((r) => dayBefore(r.first_day, -day) <= today);
+        const returned = eligible.filter((r) => r.days.has(dayBefore(r.first_day, -day)));
         return {
           day,
           eligible: eligible.length,
@@ -326,18 +320,12 @@ export async function fetchRetention(
   env: StatsEnv,
   days: number,
   now: number,
-): Promise<{ ok: true; retention: Retention } | ({ ok: false } & RetentionFailure)> {
-  const refused = refuseRead(
-    env,
-    days,
-    `Analytics Engine keeps ${RETENTION_DAYS} days; ask the archive for anything older`,
-  );
+): Promise<{ ok: true; retention: Retention } | ({ ok: false } & StatsFailure)> {
+  const refused = refuseRead(env, days);
   if (refused !== undefined) return refused;
 
   const response = await askSql(env, buildRetentionQuery(env.DATASET, days));
-  if (!response.ok) {
-    return sqlApiFailed(response);
-  }
+  if (!response.ok) return sqlApiFailed(response);
 
   const rows = parseInstallDays(await response.json());
   const installs = foldInstalls(rows);

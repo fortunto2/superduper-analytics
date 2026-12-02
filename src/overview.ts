@@ -15,7 +15,7 @@ import { dayBefore, storeWindow, utcDay } from "./stores/schema";
 
 /** Сайты, на которые счётчик в принципе можно поставить. */
 const LIVE_SITES = SITES.filter((s) => !s.retired);
-import { fetchStats, type SourceTotal, type Stats, type StatsEnv } from "./stats";
+import { badWindow, fetchStats, type SourceTotal, type Stats, type StatsEnv } from "./stats";
 import { fetchZoneTotals, listZones, zoneForHost, type Zone, type ZoneFailure, type ZoneTotals, type ZonesEnv } from "./zones";
 
 export type Coverage = {
@@ -120,9 +120,7 @@ export async function fetchOverview(
   // Checked here, in fetchStats' own words, because the D1 windows below are date arithmetic:
   // `?days=nope` reached `new Date(NaN).toISOString()` and the whole route answered 500 before
   // fetchStats could say 400.
-  if (!Number.isInteger(days) || days < 1) {
-    return { ok: false, status: 400, body: { error: "bad_window", message: "days must be a positive integer" } };
-  }
+  if (!Number.isInteger(days) || days < 1) return badWindow();
 
   const edge = readEdge(env, days, now);
   const d1 = readD1(env, days, now);
@@ -181,12 +179,13 @@ async function readD1(env: OverviewEnv, days: number, now: number) {
       return [];
     }
   };
-  const span = Math.max(1, days) - 1;
+  // fetchOverview has already refused anything below one day.
+  const span = days - 1;
+  const today = utcDay(now);
   // Окно поиска сдвинуто: консоль отдаёт данные с отставанием в два-три дня, и запрос за
   // «последние 7 дней, считая сегодня» вернул бы три пустых дня и заниженные итоги.
-  const searchTo = dayBefore(utcDay(now), LAG_DAYS);
+  const searchTo = dayBefore(today, LAG_DAYS);
   const searchFrom = dayBefore(searchTo, span);
-  const today = utcDay(now);
   const store = storeWindow(now, days);
   const [stores, search, searchDaily, history] = await Promise.all([
     soft<StoreTotal>((d) => readTotals(d, store.from, store.to)),

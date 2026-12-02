@@ -89,9 +89,9 @@ function cacheKey(c: { env: Bindings; req: { url: string } }): Request {
 }
 
 /**
- * One edge-cached read. Seven routes carried these same six lines, and the copies are where a
- * cache bug hides: an error cached by one of them would look like missing data for two minutes.
- * Only a 2xx is stored — a failure is answered and forgotten, so the next request asks again.
+ * One edge-cached read, for every route that has one. Only a 2xx is stored — a failure is
+ * answered and forgotten, so the next request asks again; a cached error would look like
+ * missing data for two minutes.
  *
  * TWO HEADERS, AND THE DIFFERENCE IS THE WHOLE POINT. The Cache API does not store a response
  * marked `private` — `cache.put` accepts it and keeps nothing. Every keyed route used to put
@@ -115,6 +115,8 @@ async function throughCache(
 
   const cached = await cache.match(key);
   if (cached !== undefined) {
+    // A public route was stored with the very header it sends; nothing to rewrite.
+    if (visibility === "public") return cached;
     const hit = new Response(cached.body, cached);
     hit.headers.set("cache-control", forClient);
     return hit;
@@ -129,8 +131,12 @@ async function throughCache(
   return response;
 }
 
-/** `?days=`, defaulting to a week. Validation is the reader's: it knows its own ceiling. */
-const windowDays = (c: Context<{ Bindings: Bindings }>): number =>
+/**
+ * `?days=` as asked, defaulting to a week — NOT validated: each reader knows its own ceiling
+ * and answers 400 in its own words. mcp.ts has a `windowDays` that clamps instead; they are
+ * different on purpose and must not be merged.
+ */
+const askedDays = (c: Context<{ Bindings: Bindings }>): number =>
   Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS);
 
 const app = new Hono<{ Bindings: Bindings }>();
@@ -419,7 +425,7 @@ app.post("/hooks/mailroom", async (c) => {
  */
 app.get("/v1/stats", (c) =>
   throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
-    const result = await fetchStats(c.env, windowDays(c));
+    const result = await fetchStats(c.env, askedDays(c));
     return result.ok ? c.json(result.stats) : c.json(result.body, result.status);
   }),
 );
@@ -431,7 +437,7 @@ app.get("/v1/stats", (c) =>
  */
 app.get("/v1/overview", (c) =>
   throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
-    const result = await fetchOverview(c.env, windowDays(c), Date.now());
+    const result = await fetchOverview(c.env, askedDays(c), Date.now());
     return result.ok
       ? c.json(result.overview)
       : c.json(result.body, result.status as 400 | 500 | 502);
@@ -444,7 +450,7 @@ app.get("/v1/overview", (c) =>
  */
 app.get("/v1/network", (c) =>
   throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
-    const result = await fetchNetwork(c.env, windowDays(c));
+    const result = await fetchNetwork(c.env, askedDays(c));
     return result.ok ? c.json(result.network) : c.json(result.body, result.status);
   }),
 );
@@ -462,7 +468,7 @@ app.get("/v1/metric", async (c) => {
     return c.json({ error: "name_required", message: "pass ?name=<metric from registry/sources.yaml>" }, 400);
   }
   return throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
-    const result = await fetchMetric(c.env, name, windowDays(c));
+    const result = await fetchMetric(c.env, name, askedDays(c));
     return result.ok ? c.json(result.metric) : c.json(result.body, result.status);
   });
 });
@@ -480,7 +486,7 @@ app.get("/v1/metric", async (c) => {
  */
 app.get("/v1/retention", (c) =>
   throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
-    const result = await fetchRetention(c.env, windowDays(c), Date.now());
+    const result = await fetchRetention(c.env, askedDays(c), Date.now());
     return result.ok ? c.json(result.retention) : c.json(result.body, result.status);
   }),
 );
@@ -494,7 +500,7 @@ app.get("/v1/conversion", (c) =>
     const rawMin = c.req.query("min_views");
     const result = await fetchConversion(
       c.env,
-      windowDays(c),
+      askedDays(c),
       rawMin === undefined ? undefined : Math.trunc(Number(rawMin)),
     );
     return result.ok ? c.json(result.conversion) : c.json(result.body, result.status);
@@ -507,7 +513,7 @@ app.get("/v1/conversion", (c) =>
  * ours. Keeping them on one endpoint would invite exactly that addition.
  */
 app.get("/v1/stores", async (c) => {
-  const { from, to } = storeWindow(Date.now(), windowDays(c));
+  const { from, to } = storeWindow(Date.now(), askedDays(c));
   const [totals, campaigns] = await Promise.all([
     readTotals(c.env.STORES, from, to),
     readCampaigns(c.env.STORES, from, to),

@@ -18,8 +18,6 @@ const ID_LENGTH = 16;
 
 const utf8 = new TextEncoder();
 
-/** UTC, so the rotation point does not move with the visitor's timezone. */
-export { utcDay };
 
 /**
  * Returns undefined when there is no salt: a hash with a guessable salt would be reversible

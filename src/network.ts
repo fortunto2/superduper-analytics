@@ -50,7 +50,6 @@ export type Network = {
   known_hosts: number;
 };
 
-export type NetworkFailure = StatsFailure;
 
 /** `www.` — деталь хостинга, которая меняется без ведома аналитики. */
 function bare(host: string): string {
@@ -141,7 +140,7 @@ export function parseStoreClicks(payload: unknown): StoreClick[] {
 export async function fetchNetwork(
   env: StatsEnv,
   days: number,
-): Promise<{ ok: true; network: Network } | ({ ok: false } & NetworkFailure)> {
+): Promise<{ ok: true; network: Network } | ({ ok: false } & StatsFailure)> {
   const refused = refuseRead(env, days, `the hot store keeps ${RETENTION_DAYS} days`);
   if (refused !== undefined) return refused;
 
@@ -149,9 +148,7 @@ export async function fetchNetwork(
     askSql(env, buildReferrerQuery(env.DATASET, days)),
     askSql(env, buildStoreClickQuery(env.DATASET, days)),
   ]);
-  if (!referrers.ok) {
-    return sqlApiFailed(referrers);
-  }
+  if (!referrers.ok) return sqlApiFailed(referrers);
 
   return {
     ok: true,

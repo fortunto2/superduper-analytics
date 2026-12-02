@@ -104,8 +104,8 @@ export type StatsFailure = {
 type SqlResponse = { data?: Record<string, unknown>[] };
 
 /**
- * The rows of a SQL API answer, or none. Every parser began with these two lines; a payload
- * that is not the expected shape reads as "no rows" everywhere, never as a throw.
+ * The rows of a SQL API answer, or none. A payload that is not the expected shape reads as
+ * "no rows" in every parser, never as a throw.
  */
 export function sqlRows(payload: unknown): Record<string, unknown>[] {
   const rows = (payload as SqlResponse | null)?.data;
@@ -474,6 +474,15 @@ export type StatsEnv = {
   CF_API_TOKEN?: string;
 };
 
+/** A window that is not a positive integer — one body, so every route words it the same. */
+export function badWindow(): { ok: false } & StatsFailure {
+  return {
+    ok: false,
+    status: 400,
+    body: { error: "bad_window", message: "days must be a positive integer" },
+  };
+}
+
 /**
  * The SQL API said no. The upstream text is safe to relay — it never echoes the token — and
  * without it every failure here looks identical from the outside.
@@ -491,16 +500,17 @@ export async function sqlApiFailed(response: Response): Promise<{ ok: false } & 
  * not a positive integer, one past what the store keeps, or an account that was never
  * configured — in that order, so a client mistake is never reported as ours.
  *
- * `beyond` is the caller's sentence: what to do about an over-long window differs by question.
+ * `beyond` is the sentence for an over-long window; a caller with a different thing to say
+ * about it passes its own.
  * fetchStats and fetchMetric answer those cases differently and do not come through here.
  */
 export function refuseRead(
   env: StatsEnv,
   days: number,
-  beyond: string,
+  beyond = `Analytics Engine keeps ${RETENTION_DAYS} days; ask the archive for anything older`,
 ): ({ ok: false } & StatsFailure) | undefined {
   if (!Number.isInteger(days) || days < 1) {
-    return { ok: false, status: 400, body: { error: "bad_window", message: "days must be a positive integer" } };
+    return badWindow();
   }
   if (days > RETENTION_DAYS) {
     return { ok: false, status: 400, body: { error: "beyond_retention", message: beyond } };
@@ -520,11 +530,7 @@ export async function fetchStats(
   days: number,
 ): Promise<{ ok: true; stats: Stats } | ({ ok: false } & StatsFailure)> {
   if (!Number.isInteger(days) || days < 1) {
-    return {
-      ok: false,
-      status: 400,
-      body: { error: "bad_window", message: "days must be a positive integer" },
-    };
+    return badWindow();
   }
   if (days > RETENTION_DAYS) {
     // Раньше здесь был отказ, и он был прав, пока архива не существовало. Теперь архив есть, и
@@ -575,9 +581,7 @@ export async function fetchStats(
     ask(buildGoalsQuery(env.DATASET, days)),
   ]);
 
-  if (!totals.ok) {
-    return sqlApiFailed(totals);
-  }
+  if (!totals.ok) return sqlApiFailed(totals);
 
   const sources = parseRows(await totals.json());
   return {
@@ -697,11 +701,7 @@ export async function fetchMetric(
     };
   }
   if (!Number.isInteger(days) || days < 1 || days > RETENTION_DAYS) {
-    return {
-      ok: false,
-      status: 400,
-      body: { error: "bad_window", message: "days must be a positive integer" },
-    };
+    return badWindow();
   }
   if (env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
     return {
@@ -712,9 +712,7 @@ export async function fetchMetric(
   }
 
   const response = await askSql(env, buildMetricQuery(env.DATASET, name, days));
-  if (!response.ok) {
-    return sqlApiFailed(response);
-  }
+  if (!response.ok) return sqlApiFailed(response);
   return {
     ok: true,
     metric: { name, slot, window_days: days, rows: parseMetric(await response.json()) },

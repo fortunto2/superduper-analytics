@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { utcDay as anonDay } from "../src/anon";
 import { DAY_MS, dayBefore, daysBetween, utcDay } from "../src/days";
 import { utcDay as storeDay } from "../src/stores/schema";
 
@@ -33,9 +32,8 @@ describe("UTC days", () => {
   });
 
   it("is ONE function under every name it is imported by", () => {
-    // The anonymous id rotates on the same midnight the stores and the rollup key on. Three
-    // private copies agreed only by accident.
-    expect(anonDay).toBe(utcDay);
+    // The anonymous id rotates on the same midnight the stores and the rollup key on, so the
+    // re-export in stores/schema.ts must be this function, not a second copy of it.
     expect(storeDay).toBe(utcDay);
     expect(DAY_MS).toBe(24 * 60 * 60 * 1000);
   });

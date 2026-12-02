@@ -13,7 +13,6 @@
  *
  * Только веб. У приложения нет «страниц с просмотрами», его вопрос — возвраты (`retention.ts`).
  */
-import { RETENTION_DAYS } from "./schema";
 import {
   askSql,
   assertWindowDays,
@@ -70,7 +69,6 @@ export type Conversion = {
   rows: PageConversion[];
 };
 
-export type ConversionFailure = StatsFailure;
 
 /**
  * Один запрос вместо двух.
@@ -157,18 +155,12 @@ export async function fetchConversion(
   env: StatsEnv,
   days: number,
   minViews = MIN_VIEWS,
-): Promise<{ ok: true; conversion: Conversion } | ({ ok: false } & ConversionFailure)> {
-  const refused = refuseRead(
-    env,
-    days,
-    `Analytics Engine keeps ${RETENTION_DAYS} days; ask the archive for anything older`,
-  );
+): Promise<{ ok: true; conversion: Conversion } | ({ ok: false } & StatsFailure)> {
+  const refused = refuseRead(env, days);
   if (refused !== undefined) return refused;
 
   const response = await askSql(env, buildConversionQuery(env.DATASET, days));
-  if (!response.ok) {
-    return sqlApiFailed(response);
-  }
+  if (!response.ok) return sqlApiFailed(response);
 
   const raw = parseRaw(await response.json());
   return {

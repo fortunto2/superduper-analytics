@@ -3,7 +3,7 @@
  * PEM strip shows up as "the job logged nothing" a day later. Keys are generated here, so the
  * signature is checked with the matching public half rather than trusted.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { b64url, pemToDer } from "../src/jwt";
 import { googleToken } from "../src/search/console";
 import { ascToken } from "../src/stores/appstore";
@@ -64,12 +64,15 @@ describe("ascToken", () => {
 });
 
 describe("googleToken", () => {
-  const rsa = () =>
-    crypto.subtle.generateKey(
+  // One pair for the file: RSA-2048 generation is the slowest thing here.
+  let pair: CryptoKeyPair;
+  beforeAll(async () => {
+    pair = (await crypto.subtle.generateKey(
       { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
       true,
       ["sign", "verify"],
-    ) as Promise<CryptoKeyPair>;
+    )) as CryptoKeyPair;
+  });
 
   it("asks for nothing when the service account is not configured", async () => {
     const fetched = vi.fn();
@@ -79,7 +82,6 @@ describe("googleToken", () => {
   });
 
   it("trades a signed RS256 assertion for the access token, with the scope it was asked for", async () => {
-    const pair = await rsa();
     let sent: URLSearchParams | undefined;
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
       sent = init?.body as URLSearchParams;
@@ -113,7 +115,6 @@ describe("googleToken", () => {
   });
 
   it("answers undefined, not a throw, when Google refuses", async () => {
-    const pair = await rsa();
     vi.stubGlobal("fetch", vi.fn(async () => new Response("invalid_grant", { status: 400 })));
     expect(
       await googleToken({ GOOGLE_SA_EMAIL: "sa@example.com", GOOGLE_SA_KEY: await pem(pair.privateKey) }, NOW),

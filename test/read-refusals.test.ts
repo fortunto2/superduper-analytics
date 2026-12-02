@@ -1,7 +1,7 @@
 /**
- * How a hot-store read says no. Each reader used to carry its own copy of these checks, and
- * the copies had already drifted in wording; the existing tests looked only at `error`. These
- * pin the whole body, because the message is what a caller of /v1/* actually reads.
+ * How a hot-store read says no. The whole body is pinned, not just `error`: the message is
+ * what a caller of /v1/* actually reads, and the readers word an over-long window differently
+ * on purpose.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchConversion } from "../src/conversion";
