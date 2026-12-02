@@ -27,7 +27,7 @@
  */
 import { formatAgentTraffic, formatCoverage } from "./edge-report";
 import { SITES, SOURCE_IDS } from "./registry.generated";
-import { fetchOverview, isReporting, type OverviewEnv } from "./overview";
+import { fetchOverview, isReporting, type Overview, type OverviewEnv } from "./overview";
 import { fetchRetention } from "./retention";
 import { fetchNetwork } from "./network";
 import { METRIC_SLOTS } from "./registry";
@@ -234,6 +234,339 @@ const windowDays = (args: Record<string, unknown>): number => {
   return Math.min(asked, RETENTION_DAYS);
 };
 
+/** What a tool hands back; the JSON-RPC envelope is the caller's business, not the tool's. */
+type ToolResult = { text: string; isError?: boolean };
+
+const storeFailure = (body: unknown): ToolResult => ({
+  text: `Could not read the store: ${JSON.stringify(body)}`,
+  isError: true,
+});
+
+async function listProductsTool(env: McpEnv, now: number): Promise<ToolResult> {
+  const result = await fetchOverview(env, 7, now);
+  const reporting = new Set(
+    result.ok
+      ? result.overview.stats.sources.filter(isReporting).map(r => r.source)
+      : [],
+  );
+  const lines = [
+    `${SOURCE_IDS.length} registered sources — ${SITES.length} sites ` +
+      `(${SITES.filter(s => s.retired).length} retired), ` +
+      `${SOURCE_IDS.length - SITES.length} app-only.`,
+    "",
+    ...SITES.map(s => {
+      // A retired site says so instead of "NOT INSTALLED": the second reads as a task
+      // somebody forgot, and a reader who acts on it goes looking for a dead repository.
+      const state = s.retired
+        ? "RETIRED — switched off, kept for the history under this id"
+        : `counter ${reporting.has(s.id) ? "reporting" : "NOT INSTALLED"}`;
+      return `- ${s.id} — ${s.url} — ${state}`;
+    }),
+    "",
+    "App-only sources (iOS, reporting through the Swift snippet when it ships):",
+    ...SOURCE_IDS.filter(id => !SITES.some(s => s.id === id)).map(id => `- ${id}`),
+  ];
+  return { text: lines.join("\n") };
+}
+
+async function networkTool(env: McpEnv, days: number): Promise<ToolResult> {
+  const result = await fetchNetwork(env, days);
+  if (!result.ok) {
+    return storeFailure(result.body);
+  }
+  const { edges, store_clicks, known_hosts } = result.network;
+  const text = [
+    `Last ${days} day(s). ${known_hosts} of our hostnames are recognised as our own.`,
+    "",
+    "Between our sites:",
+    ...(edges.length > 0
+      ? edges.map(e => `- ${e.from} → ${e.to} — ${e.views} view(s)`)
+      : ["- nothing: no visitor arrived at one of our sites from another."]),
+    "",
+    "Clicks on install buttons (intent, not installs):",
+    ...(store_clicks.length > 0
+      ? store_clicks.map(c => `- ${c.source} → ${c.store}${c.placement === "" ? "" : ` (${c.placement})`} — ${c.clicks}`)
+      : ["- none in this window."]),
+    "",
+    "Site-to-site is the browser's own Referer, so it is a click that happened. A store " +
+      "click is intent: the install itself is Apple's number, tied to the same campaign " +
+      "token. Never add the two — they are counted by different parties.",
+  ];
+  return { text: text.join("\n") };
+}
+
+async function metricTool(env: McpEnv, args: Record<string, unknown>, days: number): Promise<ToolResult> {
+  const metric = typeof args.name === "string" ? args.name : "";
+  const result = await fetchMetric(env, metric, days);
+  if (!result.ok) {
+    return storeFailure(result.body);
+  }
+  const { rows, slot } = result.metric;
+  const lines = rows.map(
+    r =>
+      `- ${r.source} · ${r.event} — avg ${r.avg.toFixed(1)}, range ${r.min}..${r.max}, ` +
+      `total ${r.total}, over ${r.events} event(s)`,
+  );
+  const text = [
+    `"${metric}" over the last ${days} day(s), from double${slot}.`,
+    "",
+    ...(lines.length > 0 ? lines : [`No event carried "${metric}" in this window.`]),
+    "",
+    "Averages are weighted by the sampling interval; an unweighted one would be quietly " +
+      "biased. Events that never send this key are excluded rather than counted as zero.",
+  ];
+  return { text: text.join("\n") };
+}
+
+async function retentionTool(env: McpEnv, days: number, now: number): Promise<ToolResult> {
+  const result = await fetchRetention(env, days, now);
+  if (!result.ok) {
+    return storeFailure(result.body);
+  }
+  const { rows, first_day_seen, truncated } = result.retention;
+  const pct = (v: number | null) => (v === null ? "n/a" : `${Math.round(v * 100)}%`);
+  const lines = rows.map(
+    r =>
+      `- ${r.source} (${r.platform}) — ${r.installs} reporting installs since ` +
+      `${r.first_report_day}, ${r.returned} of ${r.mature} mature came back on another ` +
+      `day (${pct(r.return_rate)}), ${r.active_now} active in the last week, ` +
+      `${r.events_per_install.toFixed(1)} events per install, median ` +
+      `${r.median_days_active} active day(s)` +
+      `, ${r.cohorts.map(c => `D${c.day} ${c.rate === null ? "n/a" : `${Math.round(c.rate * 100)}%`}` +
+        ` (${c.returned}/${c.eligible})`).join(", ")}` +
+      (r.too_new > 0 ? `, ${r.too_new} too new to ask` : "") +
+      (r.max_sample > 1 ? " — SAMPLED, installs is a floor" : ""),
+  );
+  const text = [
+    `Last ${days} day(s), apps only.`,
+    first_day_seen !== undefined
+      ? `Earliest app event in this window: ${first_day_seen}. A rate covering fewer days ` +
+        "than the window asked for is still honest — the window just contains less than it says."
+      : "No app events in this window at all.",
+    truncated ? "TRUNCATED: hit the row cap, so the rates cover a slice, not everything." : "",
+    "",
+    ...(lines.length > 0 ? lines : ["No app sent an event with an install id in this window."]),
+    "",
+    "D1/D3/D7 = came back on exactly that day after the first one, counted only among " +
+      "installs old enough to have reached it — which is why the denominators differ and " +
+      "why a young counter shows n/a rather than zero. Unlike the overall rate, these do " +
+      "not grow with the window, so two products with counters of different ages compare.",
+    "Returned = the same install was active on more than one calendar day. Installs first " +
+      "seen within the last two days are excluded from the rate: they have not had the " +
+      "chance to return, and leaving them in makes a growing app look like a leaking one.",
+    "An install here is a device that has REPORTED, not a download. The id is born on the " +
+      "first launch of a build that carries the counter, so the week a counter ships, every " +
+      "existing user looks brand new and the return rate is understated. Check the date " +
+      "after 'since' before reading a low rate as a problem — downloads are Apple's number, " +
+      "in `stores`, and the two are never added together.",
+    "Web is absent on purpose: its id rotates at midnight, so every visitor would look new.",
+  ].filter(line => line !== "");
+  return { text: text.join("\n") };
+}
+
+async function conversionTool(env: McpEnv, args: Record<string, unknown>, days: number): Promise<ToolResult> {
+  const minViews = typeof args.min_views === "number" ? Math.trunc(args.min_views) : undefined;
+  const result = await fetchConversion(env, days, minViews);
+  if (!result.ok) {
+    return storeFailure(result.body);
+  }
+  const { rows, min_views, truncated } = result.conversion;
+  const lines = rows.map(r => {
+    const goals = r.by_goal.map(g => `${g.name} ${g.count}`).join(", ");
+    return (
+      `- ${r.source} ${r.path} — ${r.page_views} views, ` +
+      `${Math.round(r.conversion * 100)}% acted (${r.goals}), ` +
+      `${Math.round(r.engagement * 100)}% engaged` +
+      (goals !== "" ? ` — ${goals}` : "")
+    );
+  });
+  const text = [
+    `Last ${days} day(s), web pages with at least ${min_views} views, best rate first.`,
+    truncated ? "TRUNCATED: hit the row cap, and the cap drops the RAREST rows — which are goals." : "",
+    "",
+    ...(lines.length > 0 ? lines : ["No page cleared the view threshold in this window."]),
+    "",
+    "Acted = events on that page that are not a view or an engagement, over its views. It " +
+      "can exceed 100%: one visitor may click twice. A page at the bottom with real traffic " +
+      "is the cheapest thing on this list to fix.",
+    "Engaged is the weaker signal that every page has: a scroll, a click or a keypress.",
+  ].filter(line => line !== "");
+  return { text: text.join("\n") };
+}
+
+function trafficText(overview: Overview, days: number): ToolResult {
+  const { stats, sites_reporting, sites_total } = overview;
+  const rows = stats.sources.map(
+    r =>
+      `- ${r.source} (${r.platform}) — people ${r.people_seen}${r.max_sample > 1 ? "+" : ""}, ` +
+      `page views ${r.page_views}, engaged ${r.engaged}, bot events ${r.bot_events}`,
+  );
+  const text = [
+    `Last ${days} day(s). People-days ${stats.people_days}, page views ${stats.total_page_views}, ` +
+      `engaged ${stats.total_engaged}, bot events ${stats.total_bot_events} of ` +
+      `${stats.total_events} received.`,
+    stats.sampling_active
+      ? "Sampling was ACTIVE: people-days is a lower bound, because a dropped row takes its " +
+        "anonymous id with it and no weighting recovers one. Event counts stay exact."
+      : "No sampling in this window; counts are exact.",
+    `Counters live on ${sites_reporting} of ${sites_total} registered sites.`,
+    "",
+    ...(rows.length > 0 ? rows : ["No events at all in this window."]),
+    "",
+    "Engaged = a page view that saw a scroll, click or keypress. It is the hardest signal " +
+      "here to fake, and the best proxy for a person rather than a script.",
+    "People-days are NOT people: the web id rotates at midnight UTC, so a visitor who " +
+      "returns on Tuesday is counted again, and the same person on two of our sites counts " +
+      "twice. Whether anyone comes back is what `retention` answers, for apps only.",
+  ];
+  return { text: text.join("\n") };
+}
+
+function campaignsText(overview: Overview, days: number): ToolResult {
+  const { stats } = overview;
+  const list = stats.campaigns ?? [];
+  if (list.length === 0) {
+    return {
+      text: `No campaign tags in the last ${days} day(s). Nothing is broken — a visit is only ` +
+        "counted here when its link carried a utm_campaign tag, so this stays empty until " +
+        "the first tagged link is published.",
+    };
+  }
+  const rows = list.map(c => {
+    const channel = [c.utm_source, c.utm_medium].filter(Boolean).join(" / ") || "unknown";
+    return (
+      `- ${c.utm_campaign} (${channel}) on ${c.source} — visits ${c.page_views}, ` +
+      `engaged ${c.engaged}, store clicks ${c.store_clicks}, bots ${c.bot_views}`
+    );
+  });
+  return {
+    text: [
+      `Last ${days} day(s), ${list.length} campaign tag(s).`,
+      "",
+      ...rows,
+      "",
+      "Store clicks are the last step we can see. What follows — product page views, " +
+        "installs, purchases — is attributed by Apple to the same tag, aggregate only.",
+    ].join("\n"),
+  };
+}
+
+function goalsText(overview: Overview, days: number): ToolResult {
+  const { stats } = overview;
+  const goals = stats.goals ?? [];
+  if (goals.length === 0) {
+    return {
+      text: `No goals in the last ${days} day(s). Either nothing is marked up with ` +
+        "data-sda-event, or nobody clicked what is.",
+    };
+  }
+  return {
+    text: [
+      `Last ${days} day(s), ${goals.length} goal row(s).`,
+      "",
+      ...goals.map(
+        g =>
+          `- ${g.name} on ${g.source}${g.placement ? ` (${g.placement})` : ""} — ${g.count}`,
+      ),
+    ].join("\n"),
+  };
+}
+
+function searchText(overview: Overview, days: number): ToolResult {
+  const rows = overview.search ?? [];
+  if (rows.length === 0) {
+    return {
+      text: "No Search Console data in this window. Either the daily job has not run yet or " +
+        "Google has nothing for these days — it lags two to three days.",
+    };
+  }
+  const line = (r: { site: string; key: string; clicks: number; impressions: number; position: number }) => {
+    const ctr = r.impressions > 0 ? (r.clicks / r.impressions) * 100 : 0;
+    const reach = r.position <= 20 && r.impressions >= 5 && ctr < 2 ? "  <-- ranks but no clicks" : "";
+    return `- "${r.key}" (${r.site}) — ${Math.round(r.impressions)} impressions, ` +
+      `${Math.round(r.clicks)} clicks, CTR ${ctr.toFixed(1)}%, position ${r.position.toFixed(1)}${reach}`;
+  };
+  return {
+    text: [
+      `Last ${days} day(s), shifted back three to match Google's lag.`,
+      "",
+      ...rows.slice(0, 25).map(line),
+      "",
+      "Position is weighted by impressions. Rows marked as ranking without clicks are " +
+        "title and description work, not content work.",
+    ].join("\n"),
+  };
+}
+
+function contentText(overview: Overview, days: number): ToolResult {
+  const { stats } = overview;
+  const top = (rows: { source: string; key: string; page_views: number; engaged: number }[]) =>
+    rows.slice(0, 15).map(r => `- ${r.key} (${r.source}) — ${r.page_views} views, ${r.engaged} engaged`);
+  const refs = stats.referrers ?? [];
+  const pages = stats.pages ?? [];
+  return {
+    text: [
+      `Last ${days} day(s).`,
+      "",
+      "## Where they came from",
+      ...(refs.length > 0
+        ? top(refs)
+        : ["Nothing — every visit in this window was direct or the referrer was withheld."]),
+      "",
+      "## What they read",
+      ...(pages.length > 0 ? top(pages) : ["No page views in this window."]),
+      "",
+      "## Where in the world",
+      ...((stats.countries ?? []).length > 0
+        ? top(stats.countries ?? [])
+        : ["No country data — the edge did not report one."]),
+    ].join("\n"),
+  };
+}
+
+/** The tools that read the assembled overview — one fetch, then a pure function of it. */
+const OVERVIEW_TOOLS: Record<string, (overview: Overview, days: number) => ToolResult> = {
+  traffic: trafficText,
+  campaigns: campaignsText,
+  goals: goalsText,
+  search: searchText,
+  content: contentText,
+  counter_coverage: (o, days) =>
+    formatCoverage({ days, coverage: o.coverage, failures: o.zone_failures ?? [] }),
+  agent_traffic: (o) =>
+    formatAgentTraffic({
+      agents: o.agents ?? [],
+      failures: o.agent_failures ?? [],
+      read: o.agent_zones_read ?? 0,
+    }),
+};
+
+/** `undefined` means the name is in TOOLS and nothing here answers it — a server bug. */
+async function callTool(
+  name: string,
+  args: Record<string, unknown>,
+  env: McpEnv,
+  now: number,
+): Promise<ToolResult | undefined> {
+  if (name === "list_products") return listProductsTool(env, now);
+  if (name === "youtube" || name === "youtube_video") return runYoutubeTool(name, args, env, now);
+
+  const days = windowDays(args);
+
+  // Эти спрашивают хранилище одним-двумя запросами каждый. Обзор стоит семи, а чтения
+  // метрятся — поэтому они стоят ДО него и никогда его не зовут.
+  if (name === "network") return networkTool(env, days);
+  if (name === "metric") return metricTool(env, args, days);
+  if (name === "retention") return retentionTool(env, days, now);
+  if (name === "conversion") return conversionTool(env, args, days);
+
+  const fromOverview = OVERVIEW_TOOLS[name];
+  if (fromOverview === undefined) return undefined;
+  const result = await fetchOverview(env, days, now);
+  if (!result.ok) return storeFailure(result.body);
+  return fromOverview(result.overview, days);
+}
+
 export async function handleMcp(request: Request, env: McpEnv, now: number): Promise<Response> {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method !== "POST") {
@@ -308,331 +641,11 @@ export async function handleMcp(request: Request, env: McpEnv, now: number): Pro
         return rpcError(id, -32602, `Unknown tool: ${name}`, version);
       }
 
-      if (name === "list_products") {
-        const result = await fetchOverview(env, 7, now);
-        const reporting = new Set(
-          result.ok
-            ? result.overview.stats.sources.filter(isReporting).map(r => r.source)
-            : [],
-        );
-        const lines = [
-          `${SOURCE_IDS.length} registered sources — ${SITES.length} sites ` +
-            `(${SITES.filter(s => s.retired).length} retired), ` +
-            `${SOURCE_IDS.length - SITES.length} app-only.`,
-          "",
-          ...SITES.map(s => {
-            // A retired site says so instead of "NOT INSTALLED": the second reads as a task
-            // somebody forgot, and a reader who acts on it goes looking for a dead repository.
-            const state = s.retired
-              ? "RETIRED — switched off, kept for the history under this id"
-              : `counter ${reporting.has(s.id) ? "reporting" : "NOT INSTALLED"}`;
-            return `- ${s.id} — ${s.url} — ${state}`;
-          }),
-          "",
-          "App-only sources (iOS, reporting through the Swift snippet when it ships):",
-          ...SOURCE_IDS.filter(id => !SITES.some(s => s.id === id)).map(id => `- ${id}`),
-        ];
-        return toolText(id, lines.join("\n"), version);
+      const out = await callTool(name, args, env, now);
+      if (out === undefined) {
+        return rpcError(id, -32603, `Tool declared but not implemented: ${name}`, version);
       }
-
-      if (name === "youtube" || name === "youtube_video") {
-        const out = await runYoutubeTool(name, args, env, now);
-        return toolText(id, out.text, version, out.isError === true);
-      }
-
-      const days = windowDays(args);
-
-      // Эти два спрашивают хранилище одним запросом каждый. Обзор стоит семи, а чтения
-      // метрятся — поэтому они стоят ДО него и никогда его не зовут.
-      if (name === "network") {
-        const result = await fetchNetwork(env, days);
-        if (!result.ok) {
-          return toolText(id, `Could not read the store: ${JSON.stringify(result.body)}`, version, true);
-        }
-        const { edges, store_clicks, known_hosts } = result.network;
-        const text = [
-          `Last ${days} day(s). ${known_hosts} of our hostnames are recognised as our own.`,
-          "",
-          "Between our sites:",
-          ...(edges.length > 0
-            ? edges.map(e => `- ${e.from} → ${e.to} — ${e.views} view(s)`)
-            : ["- nothing: no visitor arrived at one of our sites from another."]),
-          "",
-          "Clicks on install buttons (intent, not installs):",
-          ...(store_clicks.length > 0
-            ? store_clicks.map(c => `- ${c.source} → ${c.store}${c.placement === "" ? "" : ` (${c.placement})`} — ${c.clicks}`)
-            : ["- none in this window."]),
-          "",
-          "Site-to-site is the browser's own Referer, so it is a click that happened. A store " +
-            "click is intent: the install itself is Apple's number, tied to the same campaign " +
-            "token. Never add the two — they are counted by different parties.",
-        ];
-        return toolText(id, text.join("\n"), version);
-      }
-
-      if (name === "metric") {
-        const metric = typeof args.name === "string" ? args.name : "";
-        const result = await fetchMetric(env, metric, days);
-        if (!result.ok) {
-          return toolText(id, `Could not read the store: ${JSON.stringify(result.body)}`, version, true);
-        }
-        const { rows, slot } = result.metric;
-        const lines = rows.map(
-          r =>
-            `- ${r.source} · ${r.event} — avg ${r.avg.toFixed(1)}, range ${r.min}..${r.max}, ` +
-            `total ${r.total}, over ${r.events} event(s)`,
-        );
-        const text = [
-          `"${metric}" over the last ${days} day(s), from double${slot}.`,
-          "",
-          ...(lines.length > 0 ? lines : [`No event carried "${metric}" in this window.`]),
-          "",
-          "Averages are weighted by the sampling interval; an unweighted one would be quietly " +
-            "biased. Events that never send this key are excluded rather than counted as zero.",
-        ];
-        return toolText(id, text.join("\n"), version);
-      }
-
-      if (name === "retention") {
-        const result = await fetchRetention(env, days, now);
-        if (!result.ok) {
-          return toolText(id, `Could not read the store: ${JSON.stringify(result.body)}`, version, true);
-        }
-        const { rows, first_day_seen, truncated } = result.retention;
-        const pct = (v: number | null) => (v === null ? "n/a" : `${Math.round(v * 100)}%`);
-        const lines = rows.map(
-          r =>
-            `- ${r.source} (${r.platform}) — ${r.installs} reporting installs since ` +
-            `${r.first_report_day}, ${r.returned} of ${r.mature} mature came back on another ` +
-            `day (${pct(r.return_rate)}), ${r.active_now} active in the last week, ` +
-            `${r.events_per_install.toFixed(1)} events per install, median ` +
-            `${r.median_days_active} active day(s)` +
-            `, ${r.cohorts.map(c => `D${c.day} ${c.rate === null ? "n/a" : `${Math.round(c.rate * 100)}%`}` +
-              ` (${c.returned}/${c.eligible})`).join(", ")}` +
-            (r.too_new > 0 ? `, ${r.too_new} too new to ask` : "") +
-            (r.max_sample > 1 ? " — SAMPLED, installs is a floor" : ""),
-        );
-        const text = [
-          `Last ${days} day(s), apps only.`,
-          first_day_seen !== undefined
-            ? `Earliest app event in this window: ${first_day_seen}. A rate covering fewer days ` +
-              "than the window asked for is still honest — the window just contains less than it says."
-            : "No app events in this window at all.",
-          truncated ? "TRUNCATED: hit the row cap, so the rates cover a slice, not everything." : "",
-          "",
-          ...(lines.length > 0 ? lines : ["No app sent an event with an install id in this window."]),
-          "",
-          "D1/D3/D7 = came back on exactly that day after the first one, counted only among " +
-            "installs old enough to have reached it — which is why the denominators differ and " +
-            "why a young counter shows n/a rather than zero. Unlike the overall rate, these do " +
-            "not grow with the window, so two products with counters of different ages compare.",
-          "Returned = the same install was active on more than one calendar day. Installs first " +
-            "seen within the last two days are excluded from the rate: they have not had the " +
-            "chance to return, and leaving them in makes a growing app look like a leaking one.",
-          "An install here is a device that has REPORTED, not a download. The id is born on the " +
-            "first launch of a build that carries the counter, so the week a counter ships, every " +
-            "existing user looks brand new and the return rate is understated. Check the date " +
-            "after 'since' before reading a low rate as a problem — downloads are Apple's number, " +
-            "in `stores`, and the two are never added together.",
-          "Web is absent on purpose: its id rotates at midnight, so every visitor would look new.",
-        ].filter(line => line !== "");
-        return toolText(id, text.join("\n"), version);
-      }
-
-      if (name === "conversion") {
-        const minViews = typeof args.min_views === "number" ? Math.trunc(args.min_views) : undefined;
-        const result = await fetchConversion(env, days, minViews);
-        if (!result.ok) {
-          return toolText(id, `Could not read the store: ${JSON.stringify(result.body)}`, version, true);
-        }
-        const { rows, min_views, truncated } = result.conversion;
-        const lines = rows.map(r => {
-          const goals = r.by_goal.map(g => `${g.name} ${g.count}`).join(", ");
-          return (
-            `- ${r.source} ${r.path} — ${r.page_views} views, ` +
-            `${Math.round(r.conversion * 100)}% acted (${r.goals}), ` +
-            `${Math.round(r.engagement * 100)}% engaged` +
-            (goals !== "" ? ` — ${goals}` : "")
-          );
-        });
-        const text = [
-          `Last ${days} day(s), web pages with at least ${min_views} views, best rate first.`,
-          truncated ? "TRUNCATED: hit the row cap, and the cap drops the RAREST rows — which are goals." : "",
-          "",
-          ...(lines.length > 0 ? lines : ["No page cleared the view threshold in this window."]),
-          "",
-          "Acted = events on that page that are not a view or an engagement, over its views. It " +
-            "can exceed 100%: one visitor may click twice. A page at the bottom with real traffic " +
-            "is the cheapest thing on this list to fix.",
-          "Engaged is the weaker signal that every page has: a scroll, a click or a keypress.",
-        ].filter(line => line !== "");
-        return toolText(id, text.join("\n"), version);
-      }
-
-      const result = await fetchOverview(env, days, now);
-      if (!result.ok) {
-        return toolText(id, `Could not read the store: ${JSON.stringify(result.body)}`, version, true);
-      }
-      const {
-        stats, coverage, agents, agent_failures, agent_zones_read, zone_failures,
-        sites_reporting, sites_total,
-      } = result.overview;
-
-      if (name === "traffic") {
-        const rows = stats.sources.map(
-          r =>
-            `- ${r.source} (${r.platform}) — people ${r.people_seen}${r.max_sample > 1 ? "+" : ""}, ` +
-            `page views ${r.page_views}, engaged ${r.engaged}, bot events ${r.bot_events}`,
-        );
-        const text = [
-          `Last ${days} day(s). People-days ${stats.people_days}, page views ${stats.total_page_views}, ` +
-            `engaged ${stats.total_engaged}, bot events ${stats.total_bot_events} of ` +
-            `${stats.total_events} received.`,
-          stats.sampling_active
-            ? "Sampling was ACTIVE: people-days is a lower bound, because a dropped row takes its " +
-              "anonymous id with it and no weighting recovers one. Event counts stay exact."
-            : "No sampling in this window; counts are exact.",
-          `Counters live on ${sites_reporting} of ${sites_total} registered sites.`,
-          "",
-          ...(rows.length > 0 ? rows : ["No events at all in this window."]),
-          "",
-          "Engaged = a page view that saw a scroll, click or keypress. It is the hardest signal " +
-            "here to fake, and the best proxy for a person rather than a script.",
-          "People-days are NOT people: the web id rotates at midnight UTC, so a visitor who " +
-            "returns on Tuesday is counted again, and the same person on two of our sites counts " +
-            "twice. Whether anyone comes back is what `retention` answers, for apps only.",
-        ];
-        return toolText(id, text.join("\n"), version);
-      }
-
-      if (name === "campaigns") {
-        const list = stats.campaigns ?? [];
-        if (list.length === 0) {
-          return toolText(
-            id,
-            `No campaign tags in the last ${days} day(s). Nothing is broken — a visit is only ` +
-              "counted here when its link carried a utm_campaign tag, so this stays empty until " +
-              "the first tagged link is published.",
-            version,
-          );
-        }
-        const rows = list.map(c => {
-          const channel = [c.utm_source, c.utm_medium].filter(Boolean).join(" / ") || "unknown";
-          return (
-            `- ${c.utm_campaign} (${channel}) on ${c.source} — visits ${c.page_views}, ` +
-            `engaged ${c.engaged}, store clicks ${c.store_clicks}, bots ${c.bot_views}`
-          );
-        });
-        return toolText(
-          id,
-          [
-            `Last ${days} day(s), ${list.length} campaign tag(s).`,
-            "",
-            ...rows,
-            "",
-            "Store clicks are the last step we can see. What follows — product page views, " +
-              "installs, purchases — is attributed by Apple to the same tag, aggregate only.",
-          ].join("\n"),
-          version,
-        );
-      }
-
-      if (name === "goals") {
-        const goals = stats.goals ?? [];
-        if (goals.length === 0) {
-          return toolText(
-            id,
-            `No goals in the last ${days} day(s). Either nothing is marked up with ` +
-              "data-sda-event, or nobody clicked what is.",
-            version,
-          );
-        }
-        return toolText(
-          id,
-          [
-            `Last ${days} day(s), ${goals.length} goal row(s).`,
-            "",
-            ...goals.map(
-              g =>
-                `- ${g.name} on ${g.source}${g.placement ? ` (${g.placement})` : ""} — ${g.count}`,
-            ),
-          ].join("\n"),
-          version,
-        );
-      }
-
-      if (name === "search") {
-        const rows = result.overview.search ?? [];
-        if (rows.length === 0) {
-          return toolText(
-            id,
-            "No Search Console data in this window. Either the daily job has not run yet or " +
-              "Google has nothing for these days — it lags two to three days.",
-            version,
-          );
-        }
-        const line = (r: { site: string; key: string; clicks: number; impressions: number; position: number }) => {
-          const ctr = r.impressions > 0 ? (r.clicks / r.impressions) * 100 : 0;
-          const reach = r.position <= 20 && r.impressions >= 5 && ctr < 2 ? "  <-- ranks but no clicks" : "";
-          return `- "${r.key}" (${r.site}) — ${Math.round(r.impressions)} impressions, ` +
-            `${Math.round(r.clicks)} clicks, CTR ${ctr.toFixed(1)}%, position ${r.position.toFixed(1)}${reach}`;
-        };
-        return toolText(
-          id,
-          [
-            `Last ${days} day(s), shifted back three to match Google's lag.`,
-            "",
-            ...rows.slice(0, 25).map(line),
-            "",
-            "Position is weighted by impressions. Rows marked as ranking without clicks are " +
-              "title and description work, not content work.",
-          ].join("\n"),
-          version,
-        );
-      }
-
-      if (name === "content") {
-        const top = (rows: { source: string; key: string; page_views: number; engaged: number }[]) =>
-          rows.slice(0, 15).map(r => `- ${r.key} (${r.source}) — ${r.page_views} views, ${r.engaged} engaged`);
-        const refs = stats.referrers ?? [];
-        const pages = stats.pages ?? [];
-        return toolText(
-          id,
-          [
-            `Last ${days} day(s).`,
-            "",
-            "## Where they came from",
-            ...(refs.length > 0
-              ? top(refs)
-              : ["Nothing — every visit in this window was direct or the referrer was withheld."]),
-            "",
-            "## What they read",
-            ...(pages.length > 0 ? top(pages) : ["No page views in this window."]),
-            "",
-            "## Where in the world",
-            ...((stats.countries ?? []).length > 0
-              ? top(stats.countries ?? [])
-              : ["No country data — the edge did not report one."]),
-          ].join("\n"),
-          version,
-        );
-      }
-
-      if (name === "counter_coverage") {
-        const r = formatCoverage({ days, coverage, failures: zone_failures ?? [] });
-        return toolText(id, r.text, version, r.isError);
-      }
-
-      if (name === "agent_traffic") {
-        const r = formatAgentTraffic({
-          agents: agents ?? [],
-          failures: agent_failures ?? [],
-          read: agent_zones_read ?? 0,
-        });
-        return toolText(id, r.text, version, r.isError);
-      }
-
-      return rpcError(id, -32603, `Tool declared but not implemented: ${name}`, version);
+      return toolText(id, out.text, version, out.isError === true);
     }
 
     default:

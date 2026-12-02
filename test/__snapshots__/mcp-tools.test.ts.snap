@@ -1,0 +1,199 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`every tool, word for word > agent_traffic {} > isError 1`] = `true`;
+
+exports[`every tool, word for word > agent_traffic {} > text 1`] = `
+"NOT CHECKED — no zone could be read, so "no agents" is not a finding here.
+
+- (all zones): the token can see no active zones — check its zone resources"
+`;
+
+exports[`every tool, word for word > campaigns {} > isError 1`] = `false`;
+
+exports[`every tool, word for word > campaigns {} > text 1`] = `
+"Last 7 day(s), 3 campaign tag(s).
+
+- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, store clicks 2, bots 1
+- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, store clicks 2, bots 1
+- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, store clicks 2, bots 1
+
+Store clicks are the last step we can see. What follows — product page views, installs, purchases — is attributed by Apple to the same tag, aggregate only."
+`;
+
+exports[`every tool, word for word > content {"days":14} > isError 1`] = `false`;
+
+exports[`every tool, word for word > content {"days":14} > text 1`] = `
+"Last 14 day(s).
+
+## Where they came from
+- /pricing (life2film) — 20 views, 9 engaged
+- google.com (life2film) — 20 views, 9 engaged
+- DE (life2film) — 20 views, 9 engaged
+
+## What they read
+- /pricing (life2film) — 20 views, 9 engaged
+- google.com (life2film) — 20 views, 9 engaged
+- DE (life2film) — 20 views, 9 engaged
+
+## Where in the world
+- /pricing (life2film) — 20 views, 9 engaged
+- google.com (life2film) — 20 views, 9 engaged
+- DE (life2film) — 20 views, 9 engaged"
+`;
+
+exports[`every tool, word for word > conversion {"days":30,"min_views":1} > isError 1`] = `false`;
+
+exports[`every tool, word for word > conversion {"days":30,"min_views":1} > text 1`] = `
+"Last 30 day(s), web pages with at least 1 views, best rate first.
+- life2film /pricing — 50 views, 14% acted (7), 42% engaged — app_store_opened 7
+Acted = events on that page that are not a view or an engagement, over its views. It can exceed 100%: one visitor may click twice. A page at the bottom with real traffic is the cheapest thing on this list to fix.
+Engaged is the weaker signal that every page has: a scroll, a click or a keypress."
+`;
+
+exports[`every tool, word for word > conversion {} > isError 1`] = `false`;
+
+exports[`every tool, word for word > conversion {} > text 1`] = `
+"Last 7 day(s), web pages with at least 10 views, best rate first.
+- life2film /pricing — 50 views, 14% acted (7), 42% engaged — app_store_opened 7
+Acted = events on that page that are not a view or an engagement, over its views. It can exceed 100%: one visitor may click twice. A page at the bottom with real traffic is the cheapest thing on this list to fix.
+Engaged is the weaker signal that every page has: a scroll, a click or a keypress."
+`;
+
+exports[`every tool, word for word > counter_coverage {} > isError 1`] = `true`;
+
+exports[`every tool, word for word > counter_coverage {} > text 1`] = `
+"Last 7 day(s), by domain.
+
+Cloudflare edge data unavailable:
+- (all zones): the token can see no active zones — check its zone resources
+
+The two figures are different populations and their ratio means nothing — on one measured domain 86% of edge traffic was curl and unidentified scrapers against ~12% real browsers. Read each row as installed or not installed."
+`;
+
+exports[`every tool, word for word > goals {} > isError 1`] = `false`;
+
+exports[`every tool, word for word > goals {} > text 1`] = `
+"Last 7 day(s), 3 goal row(s).
+
+- page_viewed on life2film (hero) — 50
+- app_store_opened on life2film (hero) — 7
+- page_engaged on life2film (hero) — 21"
+`;
+
+exports[`every tool, word for word > list_products {} > isError 1`] = `false`;
+
+exports[`every tool, word for word > list_products {} > text 1`] = `
+"32 registered sources — 21 sites (2 retired), 11 app-only.
+
+- agentboard — https://board.rustman.org — counter NOT INSTALLED
+- airsignal — https://airsignal.app — counter NOT INSTALLED
+- akbuzat — https://akbuzat.net — RETIRED — switched off, kept for the history under this id
+- books — https://books.superduperai.co — counter NOT INSTALLED
+- carettafriends — https://app.carettafriends.com — counter NOT INSTALLED
+- editor — https://editor.superduperai.co — RETIRED — switched off, kept for the history under this id
+- facealarm — https://face-alarm.com — counter NOT INSTALLED
+- kubyz-breaker — https://fortunto2.github.io/kubyz-breaker — counter NOT INSTALLED
+- life2film — https://life2film.com — counter NOT INSTALLED
+- live2play — https://live2play.superduperai.co — counter NOT INSTALLED
+- miralinka — https://miralinka.com — counter NOT INSTALLED
+- miralinka-marafon — https://marafon.miralinka.com — counter NOT INSTALLED
+- pocketmap — https://fortunto2.github.io/pocketmap-site — counter NOT INSTALLED
+- promptwizard — https://prompt.superduperai.co — counter NOT INSTALLED
+- rustman — https://rustman.org — counter NOT INSTALLED
+- rusty — https://rusty.superduperai.co — counter NOT INSTALLED
+- starlapse-site — https://starlapse.app — counter NOT INSTALLED
+- superduperai — https://superduperai.co — counter NOT INSTALLED
+- turtle-careta — https://carettafriends.com — counter NOT INSTALLED
+- visaphoto — https://visayes.app — counter NOT INSTALLED
+- you2idea — https://you2idea.com — counter NOT INSTALLED
+
+App-only sources (iOS, reporting through the Swift snippet when it ships):
+- crewair
+- currencypal
+- jawharpsynth
+- kissmytask
+- photosweep
+- receiptbrain
+- specbridge
+- starlapse
+- superfinans
+- supervox
+- swift-terminal"
+`;
+
+exports[`every tool, word for word > metric {"name":"days_since_first"} > isError 1`] = `false`;
+
+exports[`every tool, word for word > metric {"name":"days_since_first"} > text 1`] = `
+""days_since_first" over the last 7 day(s), from double2.
+
+- life2film · render_done — avg 3.3, range 1..9, total 130, over 40 event(s)
+- life2film · render_done — avg 3.3, range 1..9, total 130, over 12 event(s)
+- life2film · render_done — avg 3.3, range 1..9, total 130, over 5 event(s)
+
+Averages are weighted by the sampling interval; an unweighted one would be quietly biased. Events that never send this key are excluded rather than counted as zero."
+`;
+
+exports[`every tool, word for word > metric {"name":"no_such_metric"} > isError 1`] = `true`;
+
+exports[`every tool, word for word > metric {"name":"no_such_metric"} > text 1`] = `"Could not read the store: {"error":"no_slot","message":"\\"no_such_metric\\" has no double slot; aggregating it is not possible in the hot store","available":["days_since_first","items_total","content_seconds","render_seconds"]}"`;
+
+exports[`every tool, word for word > network {"days":3} > isError 1`] = `false`;
+
+exports[`every tool, word for word > network {"days":3} > text 1`] = `
+"Last 3 day(s). 20 of our hostnames are recognised as our own.
+
+Between our sites:
+- rustman → life2film — 4 view(s)
+- rustman → life2film — 4 view(s)
+- rustman → life2film — 4 view(s)
+
+Clicks on install buttons (intent, not installs):
+- life2film → appstore (hero) — 5
+- life2film → appstore (hero) — 5
+- life2film → appstore (hero) — 5
+
+Site-to-site is the browser's own Referer, so it is a click that happened. A store click is intent: the install itself is Apple's number, tied to the same campaign token. Never add the two — they are counted by different parties."
+`;
+
+exports[`every tool, word for word > retention {"days":30} > isError 1`] = `false`;
+
+exports[`every tool, word for word > retention {"days":30} > text 1`] = `
+"Last 30 day(s), apps only.
+Earliest app event in this window: 2026-11-20. A rate covering fewer days than the window asked for is still honest — the window just contains less than it says.
+- life2film (ios) — 2 reporting installs since 2026-11-20, 1 of 1 mature came back on another day (100%), 2 active in the last week, 28.5 events per install, median 2 active day(s), D1 0% (0/2), D3 0% (0/1), D7 0% (0/1), 1 too new to ask — SAMPLED, installs is a floor
+D1/D3/D7 = came back on exactly that day after the first one, counted only among installs old enough to have reached it — which is why the denominators differ and why a young counter shows n/a rather than zero. Unlike the overall rate, these do not grow with the window, so two products with counters of different ages compare.
+Returned = the same install was active on more than one calendar day. Installs first seen within the last two days are excluded from the rate: they have not had the chance to return, and leaving them in makes a growing app look like a leaking one.
+An install here is a device that has REPORTED, not a download. The id is born on the first launch of a build that carries the counter, so the week a counter ships, every existing user looks brand new and the return rate is understated. Check the date after 'since' before reading a low rate as a problem — downloads are Apple's number, in \`stores\`, and the two are never added together.
+Web is absent on purpose: its id rotates at midnight, so every visitor would look new."
+`;
+
+exports[`every tool, word for word > search {} > isError 1`] = `false`;
+
+exports[`every tool, word for word > search {} > text 1`] = `"No Search Console data in this window. Either the daily job has not run yet or Google has nothing for these days — it lags two to three days."`;
+
+exports[`every tool, word for word > traffic {"days":30} > isError 1`] = `false`;
+
+exports[`every tool, word for word > traffic {"days":30} > text 1`] = `
+"Last 30 day(s). People-days 15, page views 60, engaged 27, bot events 9 of 57 received.
+Sampling was ACTIVE: people-days is a lower bound, because a dropped row takes its anonymous id with it and no weighting recovers one. Event counts stay exact.
+Counters live on 0 of 19 registered sites.
+
+- life2film (ios) — people 5+, page views 20, engaged 9, bot events 3
+- life2film (ios) — people 5+, page views 20, engaged 9, bot events 3
+- life2film (ios) — people 5+, page views 20, engaged 9, bot events 3
+
+Engaged = a page view that saw a scroll, click or keypress. It is the hardest signal here to fake, and the best proxy for a person rather than a script.
+People-days are NOT people: the web id rotates at midnight UTC, so a visitor who returns on Tuesday is counted again, and the same person on two of our sites counts twice. Whether anyone comes back is what \`retention\` answers, for apps only."
+`;
+
+exports[`when the store refuses > conversion reports a tool error with the upstream detail, never an empty answer 1`] = `"Could not read the store: {"error":"sql_api_failed","status":503,"detail":"upstream said no"}"`;
+
+exports[`when the store refuses > goals reports a tool error with the upstream detail, never an empty answer 1`] = `"Could not read the store: {"error":"sql_api_failed","status":503,"detail":"upstream said no"}"`;
+
+exports[`when the store refuses > metric reports a tool error with the upstream detail, never an empty answer 1`] = `"Could not read the store: {"error":"sql_api_failed","status":503,"detail":"upstream said no"}"`;
+
+exports[`when the store refuses > network reports a tool error with the upstream detail, never an empty answer 1`] = `"Could not read the store: {"error":"sql_api_failed","status":503,"detail":"upstream said no"}"`;
+
+exports[`when the store refuses > retention reports a tool error with the upstream detail, never an empty answer 1`] = `"Could not read the store: {"error":"sql_api_failed","status":503,"detail":"upstream said no"}"`;
+
+exports[`when the store refuses > traffic reports a tool error with the upstream detail, never an empty answer 1`] = `"Could not read the store: {"error":"sql_api_failed","status":503,"detail":"upstream said no"}"`;
