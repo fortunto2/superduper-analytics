@@ -152,6 +152,8 @@ Listed at the time as not fixed:
   cosmetic, and pinned by the snapshot now; fixing it is a wording change plus `vitest -u`.
 - **The overview snapshot contains `name`/`domain`/`url` of visaphoto and agentboard.** It
   breaks only if those two registry lines change.
+  Closed later: the snapshot now pins that the three facts were attached (`has_name`,
+  `has_domain`, `has_url`), not their text. Every review finding judged real is now fixed.
 - Rejected as false: "`truthInput` throwing gives a stack trace" — `truth()` runs inside the
   CLI's top-level try/catch, which prints one line and exits 1.
 

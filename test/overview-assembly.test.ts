@@ -91,7 +91,12 @@ describe("fetchOverview, all three parties answering", () => {
     if (!r.ok) throw new Error("overview failed");
     const o = r.overview;
     expect({
-      sources: o.stats.sources,
+      // name / domain / url are copied from the registry. The snapshot pins that they were
+      // attached, not what a product is called: renaming one must not break this test.
+      sources: o.stats.sources.map((row) => {
+        const { name, domain, url, ...numbers } = row as typeof row & { name?: string; domain?: string; url?: string };
+        return { ...numbers, has_name: name !== undefined, has_domain: domain !== undefined, has_url: url !== undefined };
+      }),
       people_days: o.stats.people_days,
       coverage: o.coverage,
       agents: o.agents,
