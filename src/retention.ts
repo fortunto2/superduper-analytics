@@ -277,7 +277,7 @@ export function summarize(installs: InstallRow[], now: number): RetentionRow[] {
 
   const groups = new Map<string, InstallRow[]>();
   for (const row of installs) {
-    const key = `${row.source} ${row.platform}`;
+    const key = `${row.source}\0${row.platform}`;
     const bucket = groups.get(key);
     if (bucket === undefined) groups.set(key, [row]);
     else bucket.push(row);
@@ -285,7 +285,7 @@ export function summarize(installs: InstallRow[], now: number): RetentionRow[] {
 
   const out: RetentionRow[] = [];
   for (const [key, rows] of groups) {
-    const [source = "", platform = ""] = key.split(" ");
+    const [source = "", platform = ""] = key.split("\0");
     // Зрелая — та, чей первый день не позже границы: у неё была хотя бы одна возможность вернуться.
     const mature = rows.filter((r) => r.first_day <= cutoff);
     const returned = mature.filter((r) => r.days.size > 1);
