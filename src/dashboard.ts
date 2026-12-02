@@ -18,8 +18,6 @@
  */
 import { CHART_CSS, CHART_JS } from "./chart";
 
-export const DASHBOARD_CACHE_SECONDS = 60;
-
 export const DASHBOARD = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
@@ -205,14 +203,6 @@ var GSC=function(url){
 // коде, ни в вёрстке. ОБРАТНЫХ КАВЫЧЕК ЗДЕСЬ БЫТЬ НЕ МОЖЕТ: это содержимое шаблонной строки,
 // и одна такая кавычка обрывает её посреди файла.
 var CFZ=function(zone,page){ return 'https://dash.cloudflare.com/?to=/:account/'+zone+'/'+page };
-
-/** Суточные строки приходят по продуктам; для линии их надо свернуть по дням. */
-function byDay(rows,pick){
-  var m={},out=[];
-  rows.forEach(function(r){ if(pick&&r.source!==pick) return; m[r.day]=(m[r.day]||0)+r.events });
-  Object.keys(m).sort().forEach(function(d){ out.push({day:d,events:m[d]}) });
-  return out
-}
 
 /**
  * Кто сейчас выбран. Живёт в адресе, а не в переменной: ссылку на конкретный продукт можно

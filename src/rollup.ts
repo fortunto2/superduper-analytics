@@ -17,7 +17,6 @@
  * the failure mode of this whole project — a counter removed by a redeploy in a repository
  * nobody is watching — and until now the only way to notice was to look.
  */
-import { RETENTION_DAYS } from "./schema";
 import { askSql, buildPagesQuery, buildQuery, parseBreakdown, parseRows, type StatsEnv } from "./stats";
 import { dayBefore, utcDay } from "./stores/schema";
 

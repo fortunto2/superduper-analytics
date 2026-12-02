@@ -102,27 +102,6 @@ export async function readTotals(
   return results;
 }
 
-/** One metric per day, for a chart. Campaign and country summed away for the same reason. */
-export async function readSeries(
-  db: D1Database,
-  source: string,
-  metric: string,
-  from: string,
-  to: string,
-): Promise<{ day: string; value: number }[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT day, SUM(value) AS value
-         FROM store_daily
-        WHERE source = ? AND metric = ? AND day >= ? AND day <= ?
-     GROUP BY day
-     ORDER BY day`,
-    )
-    .bind(source, metric, from, to)
-    .all<{ day: string; value: number }>();
-  return results;
-}
-
 /**
  * Installs broken down by campaign token — the one question the funnel work exists to answer:
  * did the landing page produce installs, and which button.

@@ -14,7 +14,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { accessIdentity } from "./access";
 import { deriveAnon } from "./anon";
 import { buildFeed } from "./feed";
-import { DASHBOARD, DASHBOARD_CACHE_SECONDS } from "./dashboard";
+import { DASHBOARD } from "./dashboard";
 import { ingest } from "./ingest";
 import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mailroom";
 import { isRegisteredOrigin } from "./registry";
