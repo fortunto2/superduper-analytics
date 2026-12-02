@@ -137,6 +137,14 @@ first has drifted.
    Console. Свойство GA4 берётся из реестра (`ga_property_id`), а строки фильтруются по хосту
    сайта — одно свойство обслуживает несколько сайтов и вдобавок видит `localhost` и превью:
    у miralinka это была треть «трафика».
+9. **Кэш проверяется только через настоящую зону.** `throughCache` в `src/index.ts` кладёт
+   ответы `/v1/*` и `/open.json` в `caches.default`. На зоне Cloudflare переписывает
+   `Cache-Control` у ответа из кэша на Browser Cache TTL (4 часа), а в workerd зоны нет, и
+   тесты этого не видят: 02.12.2026 хит `/open.json` отвечал `max-age=14398` при зелёных
+   тестах. Поэтому срок жизни едет в своих заголовках (`x-sda-stored-at`, `x-sda-stored-for`)
+   и соблюдается в воркере. После любой правки кэша: деплой, `curl -sD-` дважды, читать
+   `cache-control` на втором ответе. И `cache.put` с `private` или `no-store` не сохраняет
+   ничего, молча: хранимая копия всегда `public`, видимость для клиента ставится на выходе.
 
 ## Do / Don't
 - **Do** validate at the edge with zod and trust `request.cf` over anything the client says.
