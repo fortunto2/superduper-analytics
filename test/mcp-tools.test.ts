@@ -59,8 +59,17 @@ async function call(name: string, args: Record<string, unknown> = {}) {
   return ((await res.json()) as { result: { content: { text: string }[]; isError: boolean } }).result;
 }
 
+/**
+ * Counts that are facts about registry/sources.yaml, not about the tool. Left in, every new
+ * site would fail this file for a reason that has nothing to do with what a tool says.
+ */
+const stable = (text: string | undefined) =>
+  (text ?? "")
+    .replace(/\d+ of our hostnames/, "N of our hostnames")
+    .replace(/on \d+ of \d+ registered sites/, "on N of M registered sites");
+
+// list_products is absent on purpose: its text is the registry, and test/mcp.test.ts covers it.
 const CALLS: [string, Record<string, unknown>][] = [
-  ["list_products", {}],
   ["traffic", { days: 30 }],
   ["campaigns", {}],
   ["content", { days: 14 }],
@@ -82,7 +91,7 @@ describe("every tool, word for word", () => {
       stub();
       const result = await call(name, args);
       expect(result.isError).toMatchSnapshot("isError");
-      expect(result.content[0]?.text).toMatchSnapshot("text");
+      expect(stable(result.content[0]?.text)).toMatchSnapshot("text");
     });
   }
 });

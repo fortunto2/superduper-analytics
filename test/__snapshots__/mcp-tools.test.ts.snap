@@ -80,47 +80,6 @@ exports[`every tool, word for word > goals {} > text 1`] = `
 - page_engaged on life2film (hero) — 21"
 `;
 
-exports[`every tool, word for word > list_products {} > isError 1`] = `false`;
-
-exports[`every tool, word for word > list_products {} > text 1`] = `
-"32 registered sources — 21 sites (2 retired), 11 app-only.
-
-- agentboard — https://board.rustman.org — counter NOT INSTALLED
-- airsignal — https://airsignal.app — counter NOT INSTALLED
-- akbuzat — https://akbuzat.net — RETIRED — switched off, kept for the history under this id
-- books — https://books.superduperai.co — counter NOT INSTALLED
-- carettafriends — https://app.carettafriends.com — counter NOT INSTALLED
-- editor — https://editor.superduperai.co — RETIRED — switched off, kept for the history under this id
-- facealarm — https://face-alarm.com — counter NOT INSTALLED
-- kubyz-breaker — https://fortunto2.github.io/kubyz-breaker — counter NOT INSTALLED
-- life2film — https://life2film.com — counter NOT INSTALLED
-- live2play — https://live2play.superduperai.co — counter NOT INSTALLED
-- miralinka — https://miralinka.com — counter NOT INSTALLED
-- miralinka-marafon — https://marafon.miralinka.com — counter NOT INSTALLED
-- pocketmap — https://fortunto2.github.io/pocketmap-site — counter NOT INSTALLED
-- promptwizard — https://prompt.superduperai.co — counter NOT INSTALLED
-- rustman — https://rustman.org — counter NOT INSTALLED
-- rusty — https://rusty.superduperai.co — counter NOT INSTALLED
-- starlapse-site — https://starlapse.app — counter NOT INSTALLED
-- superduperai — https://superduperai.co — counter NOT INSTALLED
-- turtle-careta — https://carettafriends.com — counter NOT INSTALLED
-- visaphoto — https://visayes.app — counter NOT INSTALLED
-- you2idea — https://you2idea.com — counter NOT INSTALLED
-
-App-only sources (iOS, reporting through the Swift snippet when it ships):
-- crewair
-- currencypal
-- jawharpsynth
-- kissmytask
-- photosweep
-- receiptbrain
-- specbridge
-- starlapse
-- superfinans
-- supervox
-- swift-terminal"
-`;
-
 exports[`every tool, word for word > metric {"name":"days_since_first"} > isError 1`] = `false`;
 
 exports[`every tool, word for word > metric {"name":"days_since_first"} > text 1`] = `
@@ -140,7 +99,7 @@ exports[`every tool, word for word > metric {"name":"no_such_metric"} > text 1`]
 exports[`every tool, word for word > network {"days":3} > isError 1`] = `false`;
 
 exports[`every tool, word for word > network {"days":3} > text 1`] = `
-"Last 3 day(s). 20 of our hostnames are recognised as our own.
+"Last 3 day(s). N of our hostnames are recognised as our own.
 
 Between our sites:
 - rustman → life2film — 4 view(s)
@@ -176,7 +135,7 @@ exports[`every tool, word for word > traffic {"days":30} > isError 1`] = `false`
 exports[`every tool, word for word > traffic {"days":30} > text 1`] = `
 "Last 30 day(s). People-days 15, page views 60, engaged 27, bot events 9 of 57 received.
 Sampling was ACTIVE: people-days is a lower bound, because a dropped row takes its anonymous id with it and no weighting recovers one. Event counts stay exact.
-Counters live on 0 of 19 registered sites.
+Counters live on N of M registered sites.
 
 - life2film (ios) — people 5+, page views 20, engaged 9, bot events 3
 - life2film (ios) — people 5+, page views 20, engaged 9, bot events 3
