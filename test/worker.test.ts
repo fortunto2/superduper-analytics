@@ -363,3 +363,14 @@ describe("the second door: Cloudflare Access", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("the shared key is compared whole", () => {
+  it("refuses a prefix, a longer string, an empty one and a near miss alike", async () => {
+    const key = String(env.DASHBOARD_KEY);
+    for (const guess of [key.slice(0, -1), `${key}x`, "", `${key.slice(0, -1)}_`, key.toUpperCase()]) {
+      const res = await SELF.fetch(`https://analytics.example/v1/stats?days=999&k=${encodeURIComponent(guess)}`);
+      expect(res.status).toBe(401);
+    }
+    expect((await SELF.fetch(`https://analytics.example/v1/stats?days=999&k=${key}`)).status).toBe(200);
+  });
+});

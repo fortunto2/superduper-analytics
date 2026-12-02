@@ -25,6 +25,7 @@
  * Streamable HTTP, stateless, answering application/json. The spec permits a plain JSON reply
  * instead of opening an SSE stream, and with no session state a stream would carry nothing.
  */
+import { sameSecret } from "./access";
 import { formatAgentTraffic, formatCoverage } from "./edge-report";
 import { SITES, SOURCE_IDS } from "./registry.generated";
 import { fetchOverview, isReporting, type Overview, type OverviewEnv } from "./overview";
@@ -343,7 +344,7 @@ async function retentionTool(env: McpEnv, days: number, now: number): Promise<To
       ? `Earliest app event in this window: ${first_day_seen}. A rate covering fewer days ` +
         "than the window asked for is still honest — the window just contains less than it says."
       : "No app events in this window at all.",
-    truncated ? "TRUNCATED: hit the row cap, so the rates cover a slice, not everything." : "",
+    ...(truncated ? ["TRUNCATED: hit the row cap, so the rates cover a slice, not everything."] : []),
     "",
     ...(lines.length > 0 ? lines : ["No app sent an event with an install id in this window."]),
     "",
@@ -360,7 +361,7 @@ async function retentionTool(env: McpEnv, days: number, now: number): Promise<To
       "after 'since' before reading a low rate as a problem — downloads are Apple's number, " +
       "in `stores`, and the two are never added together.",
     "Web is absent on purpose: its id rotates at midnight, so every visitor would look new.",
-  ].filter(line => line !== "");
+  ];
   return { text: text.join("\n") };
 }
 
@@ -382,7 +383,7 @@ async function conversionTool(env: McpEnv, args: Record<string, unknown>, days: 
   });
   const text = [
     `Last ${days} day(s), web pages with at least ${min_views} views, best rate first.`,
-    truncated ? "TRUNCATED: hit the row cap, and the cap drops the RAREST rows — which are goals." : "",
+    ...(truncated ? ["TRUNCATED: hit the row cap, and the cap drops the RAREST rows — which are goals."] : []),
     "",
     ...(lines.length > 0 ? lines : ["No page cleared the view threshold in this window."]),
     "",
@@ -390,7 +391,7 @@ async function conversionTool(env: McpEnv, args: Record<string, unknown>, days: 
       "can exceed 100%: one visitor may click twice. A page at the bottom with real traffic " +
       "is the cheapest thing on this list to fix.",
     "Engaged is the weaker signal that every page has: a scroll, a click or a keypress.",
-  ].filter(line => line !== "");
+  ];
   return { text: text.join("\n") };
 }
 
@@ -580,9 +581,8 @@ export async function handleMcp(request: Request, env: McpEnv, now: number): Pro
     return json({ error: `Unsupported MCP-Protocol-Version: ${version}` }, 400);
   }
 
-  const expected = env.DASHBOARD_KEY;
   const given = request.headers.get("authorization")?.replace(/^Bearer /i, "");
-  if (expected === undefined || expected === "" || given !== expected) {
+  if (!(await sameSecret(env.DASHBOARD_KEY, given))) {
     // 401 with WWW-Authenticate is what an MCP client expects when it must present a token.
     return new Response(JSON.stringify({ error: "unauthorized" }), {
       status: 401,

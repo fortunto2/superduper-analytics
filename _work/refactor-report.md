@@ -138,7 +138,12 @@ Fixed:
 - Tests: "never stores a failure" could not fail (now counts upstream calls); the metric-slot
   list is scrubbed from the tool snapshot; `daysBetween`'s silent 400-day cap is documented.
 
-Not fixed, yours to decide:
+Done afterwards, on Rustam's word ("да делай"), commit `access: constant-time key`:
+`DASHBOARD_KEY` is compared through SHA-256 digests and `timingSafeEqual` in both doors, and
+the `retention` / `conversion` MCP texts got their blank lines back (snapshot diff: six added
+empty lines, nothing else). The two items below are therefore closed; the third stands.
+
+Listed at the time as not fixed:
 - **`DASHBOARD_KEY` is compared with `===`** in `index.ts` and `mcp.ts`, not in constant time.
   Real, old, hard to exploit over the internet; a security change deserves its own commit and
   your eyes, not a line in a refactor.

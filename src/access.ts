@@ -113,3 +113,23 @@ export async function accessIdentity(
     return undefined;
   }
 }
+
+/**
+ * Is `given` the shared key? Compared in constant time.
+ *
+ * `===` on strings stops at the first character that differs, so the time a refusal takes
+ * says how much of a guess was right. Hard to measure across the internet, but the key opens
+ * every read and every MCP tool, and the fix is two digests. Hashing first also makes the
+ * lengths equal, which `timingSafeEqual` requires and which would otherwise leak on its own.
+ *
+ * An unset or empty key matches nothing: the read side refuses rather than defaulting to open.
+ */
+export async function sameSecret(expected: string | undefined, given: string | undefined): Promise<boolean> {
+  if (expected === undefined || expected === "" || given === undefined) return false;
+  const utf8 = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", utf8.encode(expected)),
+    crypto.subtle.digest("SHA-256", utf8.encode(given)),
+  ]);
+  return crypto.subtle.timingSafeEqual(a, b);
+}

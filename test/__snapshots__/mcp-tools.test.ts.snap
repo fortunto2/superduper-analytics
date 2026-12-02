@@ -45,7 +45,9 @@ exports[`every tool, word for word > conversion {"days":30,"min_views":1} > isEr
 
 exports[`every tool, word for word > conversion {"days":30,"min_views":1} > text 1`] = `
 "Last 30 day(s), web pages with at least 1 views, best rate first.
+
 - life2film /pricing — 50 views, 14% acted (7), 42% engaged — app_store_opened 7
+
 Acted = events on that page that are not a view or an engagement, over its views. It can exceed 100%: one visitor may click twice. A page at the bottom with real traffic is the cheapest thing on this list to fix.
 Engaged is the weaker signal that every page has: a scroll, a click or a keypress."
 `;
@@ -54,7 +56,9 @@ exports[`every tool, word for word > conversion {} > isError 1`] = `false`;
 
 exports[`every tool, word for word > conversion {} > text 1`] = `
 "Last 7 day(s), web pages with at least 10 views, best rate first.
+
 - life2film /pricing — 50 views, 14% acted (7), 42% engaged — app_store_opened 7
+
 Acted = events on that page that are not a view or an engagement, over its views. It can exceed 100%: one visitor may click twice. A page at the bottom with real traffic is the cheapest thing on this list to fix.
 Engaged is the weaker signal that every page has: a scroll, a click or a keypress."
 `;
@@ -119,7 +123,9 @@ exports[`every tool, word for word > retention {"days":30} > isError 1`] = `fals
 exports[`every tool, word for word > retention {"days":30} > text 1`] = `
 "Last 30 day(s), apps only.
 Earliest app event in this window: 2026-11-20. A rate covering fewer days than the window asked for is still honest — the window just contains less than it says.
+
 - life2film (ios) — 2 reporting installs since 2026-11-20, 1 of 1 mature came back on another day (100%), 2 active in the last week, 28.5 events per install, median 2 active day(s), D1 0% (0/2), D3 0% (0/1), D7 0% (0/1), 1 too new to ask — SAMPLED, installs is a floor
+
 D1/D3/D7 = came back on exactly that day after the first one, counted only among installs old enough to have reached it — which is why the denominators differ and why a young counter shows n/a rather than zero. Unlike the overall rate, these do not grow with the window, so two products with counters of different ages compare.
 Returned = the same install was active on more than one calendar day. Installs first seen within the last two days are excluded from the rate: they have not had the chance to return, and leaving them in makes a growing app look like a leaking one.
 An install here is a device that has REPORTED, not a download. The id is born on the first launch of a build that carries the counter, so the week a counter ships, every existing user looks brand new and the return rate is understated. Check the date after 'since' before reading a low rate as a problem — downloads are Apple's number, in \`stores\`, and the two are never added together.

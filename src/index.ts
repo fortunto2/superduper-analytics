@@ -11,7 +11,7 @@
  */
 import { Hono, type Context } from "hono";
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { accessIdentity } from "./access";
+import { accessIdentity, sameSecret } from "./access";
 import { MAX_WINDOW_DAYS } from "./days";
 import { deriveAnon } from "./anon";
 import { buildFeed } from "./feed";
@@ -186,11 +186,9 @@ const app = new Hono<{ Bindings: Bindings }>();
  * `/e` and `/sda.js` are deliberately outside this — a beacon cannot carry a secret, and a
  * script tag must be loadable by anyone.
  */
-function authorized(c: { env: Bindings; req: { query: (k: string) => string | undefined; header: (k: string) => string | undefined } }): boolean {
-  const expected = c.env.DASHBOARD_KEY;
-  if (expected === undefined || expected === "") return false;
+function authorized(c: { env: Bindings; req: { query: (k: string) => string | undefined; header: (k: string) => string | undefined } }): Promise<boolean> {
   const given = c.req.query("k") ?? c.req.header("authorization")?.replace(/^Bearer /, "");
-  return given === expected;
+  return sameSecret(c.env.DASHBOARD_KEY, given);
 }
 
 /**
@@ -213,7 +211,7 @@ async function permitted(c: {
   env: Bindings;
   req: { query: (k: string) => string | undefined; header: (k: string) => string | undefined };
 }): Promise<boolean> {
-  if (authorized(c)) return true;
+  if (await authorized(c)) return true;
   const who = await accessIdentity(c.env, c.req.header("cf-access-jwt-assertion"), Date.now());
   return who !== undefined;
 }
