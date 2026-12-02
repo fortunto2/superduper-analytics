@@ -100,6 +100,28 @@ describe("GET /v1/stats", () => {
   });
 });
 
+describe("the edge cache in front of every keyed read", () => {
+  const stats = (query: string) =>
+    SELF.fetch(`https://analytics.example/v1/stats${query}&k=${env.DASHBOARD_KEY}`);
+
+  it("marks a successful read private and short-lived", async () => {
+    const res = await stats("?days=998");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, max-age=120");
+    // The second answer comes from the cache and must be the same body, not an empty shell.
+    const again = await stats("?days=998");
+    expect(again.status).toBe(200);
+    expect(((await again.json()) as { window_days: number }).window_days).toBe(998);
+  });
+
+  it("never stores a failure — the next request must ask again", async () => {
+    const res = await stats("?days=nope");
+    expect(res.status).toBe(400);
+    expect(res.headers.get("cache-control")).toBeNull();
+    expect((await stats("?days=nope")).status).toBe(400);
+  });
+});
+
 describe("the read side is not public", () => {
   it("hides the dashboard behind the key, as a 404 rather than a 401", async () => {
     // 404 on purpose: an unauthenticated visitor should not learn a dashboard exists here.

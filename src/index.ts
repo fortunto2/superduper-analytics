@@ -9,7 +9,7 @@
  *   4. The web snippet ✔ (served at /sda.js), then the Swift snippet.
  *   5. Only then Pipelines → R2 Iceberg (v2).
  */
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { accessIdentity } from "./access";
 import { deriveAnon } from "./anon";
@@ -87,6 +87,35 @@ function cacheKey(c: { env: Bindings; req: { url: string } }): Request {
   url.searchParams.set("__v", c.env.VERSION?.id ?? "dev");
   return new Request(url.toString());
 }
+
+/** Every keyed read answers with this; the open page sets its own, public one. */
+const PRIVATE_CACHE = `private, max-age=${STATS_CACHE_SECONDS}`;
+
+/**
+ * One edge-cached read. Seven routes carried these same six lines, and the copies are where a
+ * cache bug hides: an error cached by one of them would look like missing data for two minutes.
+ * Only a 2xx is stored — a failure is answered and forgotten, so the next request asks again.
+ */
+async function throughCache(
+  c: Context<{ Bindings: Bindings }>,
+  cacheControl: string,
+  produce: () => Promise<Response>,
+): Promise<Response> {
+  const cache = caches.default;
+  const key = cacheKey(c);
+  const cached = await cache.match(key);
+  if (cached !== undefined) return cached;
+
+  const response = await produce();
+  if (!response.ok) return response;
+  response.headers.set("cache-control", cacheControl);
+  c.executionCtx.waitUntil(cache.put(key, response.clone()));
+  return response;
+}
+
+/** `?days=`, defaulting to a week. Validation is the reader's: it knows its own ceiling. */
+const windowDays = (c: Context<{ Bindings: Bindings }>): number =>
+  Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS);
 
 const app = new Hono<{ Bindings: Bindings }>();
 
@@ -173,20 +202,14 @@ app.get("/open", (c) => {
   return c.body(OPEN_PAGE);
 });
 
-app.get("/open.json", async (c) => {
-  const cache = caches.default;
-  const key = cacheKey(c);
-  const cached = await cache.match(key);
-  if (cached !== undefined) return cached;
-
-  const report = await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now());
-  const response = c.json(report);
-  response.headers.set("cache-control", `public, max-age=${OPEN_CACHE_SECONDS}`);
-  // Anyone may read it — that is the point — so anyone may fetch it from their own page too.
-  response.headers.set("access-control-allow-origin", "*");
-  c.executionCtx.waitUntil(cache.put(key, response.clone()));
-  return response;
-});
+app.get("/open.json", (c) =>
+  throughCache(c, `public, max-age=${OPEN_CACHE_SECONDS}`, async () => {
+    const response = c.json(await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now()));
+    // Anyone may read it — that is the point — so anyone may fetch it from their own page too.
+    response.headers.set("access-control-allow-origin", "*");
+    return response;
+  }),
+);
 
 /**
  * The dashboard. Never indexed, never cached publicly — it is one operator's view.
@@ -381,63 +404,37 @@ app.post("/hooks/mailroom", async (c) => {
  * — and a dashboard left open on a second monitor would otherwise spend the whole budget on
  * a number that has not changed.
  */
-app.get("/v1/stats", async (c) => {
-  const cache = caches.default;
-  const key = cacheKey(c);
-  const cached = await cache.match(key);
-  if (cached !== undefined) return cached;
-
-  const result = await fetchStats(c.env, Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS));
-  if (!result.ok) return c.json(result.body, result.status);
-
-  const response = c.json(result.stats);
-  response.headers.set("cache-control", `private, max-age=${STATS_CACHE_SECONDS}`);
-  c.executionCtx.waitUntil(cache.put(key, response.clone()));
-  return response;
-});
+app.get("/v1/stats", (c) =>
+  throughCache(c, PRIVATE_CACHE, async () => {
+    const result = await fetchStats(c.env, windowDays(c));
+    return result.ok ? c.json(result.stats) : c.json(result.body, result.status);
+  }),
+);
 
 /**
  * Everything the dashboard draws, in one round trip: our events plus Cloudflare's edge counts,
  * assembled but never summed. Cached for the same reason /v1/stats is — read queries are
  * metered, and this one makes three upstream calls rather than one.
  */
-app.get("/v1/overview", async (c) => {
-  const cache = caches.default;
-  const key = cacheKey(c);
-  const cached = await cache.match(key);
-  if (cached !== undefined) return cached;
-
-  const result = await fetchOverview(
-    c.env,
-    Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS),
-    Date.now(),
-  );
-  if (!result.ok) return c.json(result.body, result.status as 400 | 500 | 502);
-
-  const response = c.json(result.overview);
-  response.headers.set("cache-control", `private, max-age=${STATS_CACHE_SECONDS}`);
-  c.executionCtx.waitUntil(cache.put(key, response.clone()));
-  return response;
-});
+app.get("/v1/overview", (c) =>
+  throughCache(c, PRIVATE_CACHE, async () => {
+    const result = await fetchOverview(c.env, windowDays(c), Date.now());
+    return result.ok
+      ? c.json(result.overview)
+      : c.json(result.body, result.status as 400 | 500 | 502);
+  }),
+);
 
 /**
  * Переходы между нашими продуктами. Отдельный маршрут по той же причине, что ретеншен: два
  * запроса по требованию вместо постоянной платы на каждом рендере обзора.
  */
-app.get("/v1/network", async (c) => {
-  const cache = caches.default;
-  const key = cacheKey(c);
-  const cached = await cache.match(key);
-  if (cached !== undefined) return cached;
-
-  const result = await fetchNetwork(c.env, Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS));
-  if (!result.ok) return c.json(result.body, result.status);
-
-  const response = c.json(result.network);
-  response.headers.set("cache-control", `private, max-age=${STATS_CACHE_SECONDS}`);
-  c.executionCtx.waitUntil(cache.put(key, response.clone()));
-  return response;
-});
+app.get("/v1/network", (c) =>
+  throughCache(c, PRIVATE_CACHE, async () => {
+    const result = await fetchNetwork(c.env, windowDays(c));
+    return result.ok ? c.json(result.network) : c.json(result.body, result.status);
+  }),
+);
 
 /**
  * Одна числовая размерность из реестра, посчитанная по продуктам и событиям.
@@ -451,18 +448,10 @@ app.get("/v1/metric", async (c) => {
   if (name === undefined || name === "") {
     return c.json({ error: "name_required", message: "pass ?name=<metric from registry/sources.yaml>" }, 400);
   }
-  const cache = caches.default;
-  const key = cacheKey(c);
-  const cached = await cache.match(key);
-  if (cached !== undefined) return cached;
-
-  const result = await fetchMetric(c.env, name, Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS));
-  if (!result.ok) return c.json(result.body, result.status);
-
-  const response = c.json(result.metric);
-  response.headers.set("cache-control", `private, max-age=${STATS_CACHE_SECONDS}`);
-  c.executionCtx.waitUntil(cache.put(key, response.clone()));
-  return response;
+  return throughCache(c, PRIVATE_CACHE, async () => {
+    const result = await fetchMetric(c.env, name, windowDays(c));
+    return result.ok ? c.json(result.metric) : c.json(result.body, result.status);
+  });
 });
 
 /**
@@ -476,48 +465,28 @@ app.get("/v1/metric", async (c) => {
  * внутри общей статистики, рано или поздно кто-нибудь сложил бы его с веб-числами, а сложение
  * человеко-дней с установками — ровно та ошибка, от которой весь этот проект отгораживается.
  */
-app.get("/v1/retention", async (c) => {
-  const cache = caches.default;
-  const key = cacheKey(c);
-  const cached = await cache.match(key);
-  if (cached !== undefined) return cached;
-
-  const result = await fetchRetention(
-    c.env,
-    Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS),
-    Date.now(),
-  );
-  if (!result.ok) return c.json(result.body, result.status);
-
-  const response = c.json(result.retention);
-  response.headers.set("cache-control", `private, max-age=${STATS_CACHE_SECONDS}`);
-  c.executionCtx.waitUntil(cache.put(key, response.clone()));
-  return response;
-});
+app.get("/v1/retention", (c) =>
+  throughCache(c, PRIVATE_CACHE, async () => {
+    const result = await fetchRetention(c.env, windowDays(c), Date.now());
+    return result.ok ? c.json(result.retention) : c.json(result.body, result.status);
+  }),
+);
 
 /**
  * Цель на фоне просмотров той же страницы — «что улучшать». Тоже отдельно и по той же цене:
  * один запрос по требованию вместо восьмого на каждый рендер.
  */
-app.get("/v1/conversion", async (c) => {
-  const cache = caches.default;
-  const key = cacheKey(c);
-  const cached = await cache.match(key);
-  if (cached !== undefined) return cached;
-
-  const rawMin = c.req.query("min_views");
-  const result = await fetchConversion(
-    c.env,
-    Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS),
-    rawMin === undefined ? undefined : Math.trunc(Number(rawMin)),
-  );
-  if (!result.ok) return c.json(result.body, result.status);
-
-  const response = c.json(result.conversion);
-  response.headers.set("cache-control", `private, max-age=${STATS_CACHE_SECONDS}`);
-  c.executionCtx.waitUntil(cache.put(key, response.clone()));
-  return response;
-});
+app.get("/v1/conversion", (c) =>
+  throughCache(c, PRIVATE_CACHE, async () => {
+    const rawMin = c.req.query("min_views");
+    const result = await fetchConversion(
+      c.env,
+      windowDays(c),
+      rawMin === undefined ? undefined : Math.trunc(Number(rawMin)),
+    );
+    return result.ok ? c.json(result.conversion) : c.json(result.body, result.status);
+  }),
+);
 
 /**
  * What the stores report about themselves. A separate endpoint from /v1/stats on purpose: these
@@ -525,8 +494,7 @@ app.get("/v1/conversion", async (c) => {
  * ours. Keeping them on one endpoint would invite exactly that addition.
  */
 app.get("/v1/stores", async (c) => {
-  const days = Number(c.req.query("days") ?? DEFAULT_WINDOW_DAYS);
-  const { from, to } = storeWindow(Date.now(), days);
+  const { from, to } = storeWindow(Date.now(), windowDays(c));
   const [totals, campaigns] = await Promise.all([
     readTotals(c.env.STORES, from, to),
     readCampaigns(c.env.STORES, from, to),
