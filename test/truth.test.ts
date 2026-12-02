@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { truthFindings, truthSummary, type TruthInput } from "../src/truth";
+import { truthFindings, truthInput, truthQueries, truthSummary, type TruthInput } from "../src/truth";
 
 const clean: TruthInput = {
   today: "2026-11-04",
@@ -102,7 +102,6 @@ describe("does the data lie", () => {
   });
 });
 
-import { truthInput, truthQueries } from "../src/truth";
 
 describe("what make truth asks D1", () => {
   const sql = truthQueries("2026-11-04");

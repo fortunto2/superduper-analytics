@@ -117,8 +117,14 @@ export async function fetchOverview(
    * только числами края, поэтому и зоны, и агенты стартуют сразу, а stats подмешивается в
    * готовую таблицу арифметикой, которая сети не касается.
    */
-  const edge = readEdge(env, days, now);
+  // Checked here, in fetchStats' own words, because the D1 windows below are date arithmetic:
+  // `?days=nope` reached `new Date(NaN).toISOString()` and the whole route answered 500 before
+  // fetchStats could say 400.
+  if (!Number.isInteger(days) || days < 1) {
+    return { ok: false, status: 400, body: { error: "bad_window", message: "days must be a positive integer" } };
+  }
 
+  const edge = readEdge(env, days, now);
   const d1 = readD1(env, days, now);
 
   // Край — best-effort: дашборд, показавший ничего из-за икоты чужого GraphQL, хуже дашборда,
@@ -194,27 +200,27 @@ async function readD1(env: OverviewEnv, days: number, now: number) {
 /** Cloudflare's page views beside ours, one row per zone that could be read. */
 function coverageOf(edge: EdgeResult, sources: SourceTotal[]): Coverage[] {
   return edge.totals.map((zone) => {
-  // Сгруппировано по ЗОНЕ, а не по сайту: все *.superduperai.co делят одну зону, и
-  // показать её трафик против каждого значило бы посчитать его шесть раз.
-  const sites = SITES.filter(
-    (site) => zoneForHost(site.host, edge.zones)?.tag === zone.tag,
-  );
-  const ours = sites.reduce(
-    (sum, site) =>
-      sum +
-      sources
-        .filter((row) => row.source === site.id && row.platform === "web")
-        .reduce((s, row) => s + row.page_views, 0),
-    0,
-  );
-  return {
-    zone: zone.name,
-    sites: sites.map((s) => s.id),
-    edge_page_views: zone.pageViews,
-    edge_uniques: zone.uniques,
-    our_page_views: ours,
-    ratio: zone.pageViews > 0 ? ours / zone.pageViews : null,
-  };
+    // Сгруппировано по ЗОНЕ, а не по сайту: все *.superduperai.co делят одну зону, и
+    // показать её трафик против каждого значило бы посчитать его шесть раз.
+    const sites = SITES.filter(
+      (site) => zoneForHost(site.host, edge.zones)?.tag === zone.tag,
+    );
+    const ours = sites.reduce(
+      (sum, site) =>
+        sum +
+        sources
+          .filter((row) => row.source === site.id && row.platform === "web")
+          .reduce((s, row) => s + row.page_views, 0),
+      0,
+    );
+    return {
+      zone: zone.name,
+      sites: sites.map((s) => s.id),
+      edge_page_views: zone.pageViews,
+      edge_uniques: zone.uniques,
+      our_page_views: ours,
+      ratio: zone.pageViews > 0 ? ours / zone.pageViews : null,
+    };
   });
 }
 

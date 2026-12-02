@@ -80,7 +80,7 @@ const SPIKE_RATIO = 3;
 const SPIKE_MIN_PEOPLE = 20;
 const SPIKE_RECENT_DAYS = 3;
 
-const daysBetween = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / DAY_MS;
+const daysApart = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / DAY_MS;
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
@@ -111,7 +111,7 @@ export function truthFindings(input: TruthInput): Finding[] {
 
   // sync-error, 4 Nov 2026: a 403 for an app that no longer existed rode along in every run's
   // note for weeks. One finding per distinct note, not per row: the note is per run.
-  const recent = input.syncs.filter((s) => daysBetween(s.ran, input.today) <= RAN_RECENT_DAYS);
+  const recent = input.syncs.filter((s) => daysApart(s.ran, input.today) <= RAN_RECENT_DAYS);
   const errors = new Map<string, Set<string>>();
   for (const s of recent) {
     if (s.note === null || !/error|\b40[13]\b|\b5\d\d\b|forbidden/i.test(s.note)) continue;
@@ -133,10 +133,10 @@ export function truthFindings(input: TruthInput): Finding[] {
   // always fires is ignored. A pass that breaks on its own leaves an error note: sync-error.
   const family = (provider: string) => provider.split("-")[0];
   const reached = new Set(
-    recent.filter((s) => daysBetween(s.through, input.today) <= STUCK_DAYS).map((s) => `${family(s.provider)} ${s.source}`),
+    recent.filter((s) => daysApart(s.through, input.today) <= STUCK_DAYS).map((s) => `${family(s.provider)} ${s.source}`),
   );
   for (const s of recent) {
-    const behind = daysBetween(s.through, input.today);
+    const behind = daysApart(s.through, input.today);
     if (behind <= STUCK_DAYS) continue;
     if (reached.has(`${family(s.provider)} ${s.source}`)) continue;
     out.push({
@@ -172,8 +172,8 @@ export function truthFindings(input: TruthInput): Finding[] {
   const bySite = new Map<string, { day: string; people: number }[]>();
   for (const p of input.people) bySite.set(p.source, [...(bySite.get(p.source) ?? []), p]);
   for (const [source, rows] of bySite) {
-    const recentRows = rows.filter((r) => daysBetween(r.day, input.today) <= SPIKE_RECENT_DAYS);
-    const base = median(rows.filter((r) => daysBetween(r.day, input.today) > SPIKE_RECENT_DAYS).map((r) => r.people));
+    const recentRows = rows.filter((r) => daysApart(r.day, input.today) <= SPIKE_RECENT_DAYS);
+    const base = median(rows.filter((r) => daysApart(r.day, input.today) > SPIKE_RECENT_DAYS).map((r) => r.people));
     for (const r of recentRows) {
       if (r.people < SPIKE_MIN_PEOPLE || r.people <= SPIKE_RATIO * Math.max(base, 1)) continue;
       out.push({

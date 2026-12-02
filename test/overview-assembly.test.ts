@@ -118,3 +118,15 @@ describe("fetchOverview, all three parties answering", () => {
     expect(r.overview.stats.sources).toHaveLength(3);
   });
 });
+
+describe("fetchOverview with a window that is not a number", () => {
+  it.each([Number.NaN, 0, 1.5])("answers 400 bad_window for %s, not a thrown RangeError", async (days) => {
+    world();
+    const env = { DATASET: "d", CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "tok", STORES: workerEnv.STORES };
+    expect(await fetchOverview(env, days, NOW)).toEqual({
+      ok: false,
+      status: 400,
+      body: { error: "bad_window", message: "days must be a positive integer" },
+    });
+  });
+});

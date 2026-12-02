@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { goTarget } from "../src/go";
+import { goEvent, goTarget } from "../src/go";
+import { ingest } from "../src/ingest";
 
 describe("goTarget", () => {
   it("builds the store link from the registry, with the campaign token", () => {
@@ -16,8 +17,6 @@ describe("goTarget", () => {
   });
 });
 
-import { goEvent } from "../src/go";
-import { ingest } from "../src/ingest";
 
 describe("goEvent", () => {
   it("is an event the real ingest accepts, with the token where the queries read it", () => {
