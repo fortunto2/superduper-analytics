@@ -15,7 +15,7 @@ import { dayBefore, storeWindow, utcDay } from "./stores/schema";
 
 /** Сайты, на которые счётчик в принципе можно поставить. */
 const LIVE_SITES = SITES.filter((s) => !s.retired);
-import { fetchStats, type Stats, type StatsEnv } from "./stats";
+import { fetchStats, type SourceTotal, type Stats, type StatsEnv } from "./stats";
 import { fetchZoneTotals, listZones, zoneForHost, type Zone, type ZoneFailure, type ZoneTotals, type ZonesEnv } from "./zones";
 
 export type Coverage = {
@@ -119,92 +119,110 @@ export async function fetchOverview(
    */
   const edge = readEdge(env, days, now);
 
-  // Окно поиска сдвинуто: консоль отдаёт данные с отставанием в два-три дня, и запрос за
-  // «последние 7 дней, считая сегодня» вернул бы три пустых дня и заниженные итоги.
-  const searchPromise = (async (): Promise<SearchTotal[]> => {
-    if (env.STORES === undefined) return [];
-    const to = dayBefore(utcDay(now), LAG_DAYS);
-    try {
-      return await readSearch(env.STORES, "query", dayBefore(to, Math.max(1, days) - 1), to);
-    } catch {
-      return [];
-    }
-  })();
-
-  const searchDailyPromise = (async () => {
-    if (env.STORES === undefined) return [];
-    const to = dayBefore(utcDay(now), LAG_DAYS);
-    try {
-      return await readSearchDaily(env.STORES, dayBefore(to, Math.max(1, days) - 1), to);
-    } catch {
-      return [];
-    }
-  })();
-
-  const historyPromise = (async (): Promise<PageHistoryRow[]> => {
-    if (env.STORES === undefined) return [];
-    const to = utcDay(now);
-    try {
-      return await readPageHistory(env.STORES, dayBefore(to, Math.max(1, days) - 1), to);
-    } catch {
-      return [];
-    }
-  })();
-
-  const storesPromise = (async (): Promise<StoreTotal[]> => {
-    if (env.STORES === undefined) return [];
-    const { from, to } = storeWindow(now, days);
-    // Магазины — дополнение к нашим числам, и падение D1 не должно унести весь дашборд.
-    try {
-      return await readTotals(env.STORES, from, to);
-    } catch {
-      return [];
-    }
-  })();
+  const d1 = readD1(env, days, now);
 
   // Край — best-effort: дашборд, показавший ничего из-за икоты чужого GraphQL, хуже дашборда,
   // который показал наши числа и честно сказал, что второй половины нет.
-  const [stats, stores, search, searchDaily, history, edgeResult] = await Promise.all([
+  const [stats, { stores, search, searchDaily, history }, edgeResult] = await Promise.all([
     fetchStats(env, days),
-    storesPromise,
-    searchPromise,
-    searchDailyPromise,
-    historyPromise,
+    d1,
     // readEdge does not throw by design; this is the backstop that keeps a bug in it from being
     // reported as "every zone was read".
     edge.catch((err: unknown) => edgeUnavailable(`edge read failed: ${err instanceof Error ? err.message : String(err)}`)),
   ]);
   if (!stats.ok) return stats;
 
-  const edgeAvailable = edgeResult.totals.length > 0;
-  const agents = edgeResult.agents;
-  const agentFailures = edgeResult.agentFailures;
-  const coverage: Coverage[] = edgeResult.totals.map((zone) => {
-          // Сгруппировано по ЗОНЕ, а не по сайту: все *.superduperai.co делят одну зону, и
-          // показать её трафик против каждого значило бы посчитать его шесть раз.
-          const sites = SITES.filter(
-            (site) => zoneForHost(site.host, edgeResult.zones)?.tag === zone.tag,
-          );
-          const ours = sites.reduce(
-            (sum, site) =>
-              sum +
-              stats.stats.sources
-                .filter((row) => row.source === site.id && row.platform === "web")
-                .reduce((s, row) => s + row.page_views, 0),
-            0,
-          );
-          return {
-            zone: zone.name,
-            sites: sites.map((s) => s.id),
-            edge_page_views: zone.pageViews,
-            edge_uniques: zone.uniques,
-            our_page_views: ours,
-            ratio: zone.pageViews > 0 ? ours / zone.pageViews : null,
-          };
-  });
-
   const reporting = new Set(stats.stats.sources.filter(isReporting).map((row) => row.source));
+  const coverage = coverageOf(edgeResult, stats.stats.sources);
+  stats.stats.sources = withSiteFacts(stats.stats.sources, edgeResult);
 
+  return {
+    ok: true,
+    overview: {
+      stats: stats.stats,
+      coverage,
+      agents: edgeResult.agents,
+      agent_failures: edgeResult.agentFailures,
+      agent_zones_read: edgeResult.agentsRead,
+      zone_failures: edgeResult.zoneFailures,
+      edge_available: edgeResult.totals.length > 0,
+      // Выключенные сайты не считаются: цель, которой нельзя достичь, делает всю дробь
+      // бессмысленной — «9 из 14» звучит как недоделанная работа, хотя четырнадцатый
+      // выключен навсегда и счётчику там негде стоять.
+      sites_total: LIVE_SITES.length,
+      sites_reporting: LIVE_SITES.filter((s) => reporting.has(s.id)).length,
+      stores,
+      search,
+      search_daily: searchDaily,
+      history,
+      apps: Object.fromEntries(APPS.map((a) => [a.id, a.storeId])),
+    },
+  };
+}
+
+/**
+ * D1's part of the overview: store totals, search, the archived history. All of it decorates
+ * our own numbers, so each read fails SOFT — a missing binding or a D1 error is an empty list,
+ * never a dashboard that shows nothing.
+ */
+async function readD1(env: OverviewEnv, days: number, now: number) {
+  const db = env.STORES;
+  const soft = async <T>(read: (db: D1Database) => Promise<T[]>): Promise<T[]> => {
+    if (db === undefined) return [];
+    try {
+      return await read(db);
+    } catch {
+      return [];
+    }
+  };
+  const span = Math.max(1, days) - 1;
+  // Окно поиска сдвинуто: консоль отдаёт данные с отставанием в два-три дня, и запрос за
+  // «последние 7 дней, считая сегодня» вернул бы три пустых дня и заниженные итоги.
+  const searchTo = dayBefore(utcDay(now), LAG_DAYS);
+  const searchFrom = dayBefore(searchTo, span);
+  const today = utcDay(now);
+  const store = storeWindow(now, days);
+  const [stores, search, searchDaily, history] = await Promise.all([
+    soft<StoreTotal>((d) => readTotals(d, store.from, store.to)),
+    soft<SearchTotal>((d) => readSearch(d, "query", searchFrom, searchTo)),
+    soft((d) => readSearchDaily(d, searchFrom, searchTo)),
+    soft<PageHistoryRow>((d) => readPageHistory(d, dayBefore(today, span), today)),
+  ]);
+  return { stores, search, searchDaily, history };
+}
+
+/** Cloudflare's page views beside ours, one row per zone that could be read. */
+function coverageOf(edge: EdgeResult, sources: SourceTotal[]): Coverage[] {
+  return edge.totals.map((zone) => {
+  // Сгруппировано по ЗОНЕ, а не по сайту: все *.superduperai.co делят одну зону, и
+  // показать её трафик против каждого значило бы посчитать его шесть раз.
+  const sites = SITES.filter(
+    (site) => zoneForHost(site.host, edge.zones)?.tag === zone.tag,
+  );
+  const ours = sites.reduce(
+    (sum, site) =>
+      sum +
+      sources
+        .filter((row) => row.source === site.id && row.platform === "web")
+        .reduce((s, row) => s + row.page_views, 0),
+    0,
+  );
+  return {
+    zone: zone.name,
+    sites: sites.map((s) => s.id),
+    edge_page_views: zone.pageViews,
+    edge_uniques: zone.uniques,
+    our_page_views: ours,
+    ratio: zone.pageViews > 0 ? ours / zone.pageViews : null,
+  };
+  });
+}
+
+/**
+ * Each source with what the registry and the edge know about it — domain, address, display
+ * name, AI requests — ordered so one product's subdomains sit together.
+ */
+function withSiteFacts(sources: SourceTotal[], edge: EdgeResult): SourceTotal[] {
   // Подклеиваем к каждому источнику его домен, чтобы поддомены одного продукта стояли
   // рядом, а не разлетались по таблице по числу событий. У приложений хоста нет — им
   // достаётся домен одноимённого сайта, если он есть, иначе собственный id.
@@ -215,24 +233,24 @@ export async function fetchOverview(
   // запрошено, число агентов приходилось показывать на всю зону сразу, то есть приписывать
   // одному продукту чтение всех соседних.
   const aiByHost = new Map<string, number>();
-  for (const zone of edgeResult.agents) {
+  for (const zone of edge.agents) {
     for (const h of zone.by_host) {
       aiByHost.set(h.host, (aiByHost.get(h.host) ?? 0) + h.requests);
     }
   }
   const fullHost = new Map<string, string>(SITES.map(s => [s.id, s.host.toLowerCase()]));
-  const failedZones = new Set(agentFailures.map((f) => f.zone));
+  const failedZones = new Set(edge.agentFailures.map((f) => f.zone));
   const unasked = new Set<string>(
     SITES.filter((site) => {
-      const zone = zoneForHost(site.host, edgeResult.zones);
+      const zone = zoneForHost(site.host, edge.zones);
       // No zone at all, or a zone whose agent query failed: either way nobody asked.
-      return zone === undefined || failedZones.has(zone.name) || edgeResult.agentsRead === 0;
+      return zone === undefined || failedZones.has(zone.name) || edge.agentsRead === 0;
     }).map((site) => site.id),
   );
   const urlOf = new Map<string, string>(SITES.map(s => [s.id, s.url]));
   const nameOf = new Map<string, string>(SITES.map(s => [s.id, s.name]));
 
-  stats.stats.sources = stats.stats.sources
+  return sources
     .map(row => ({
       ...row,
       domain: hostOf.get(row.source) ?? row.source,
@@ -259,29 +277,6 @@ export async function fetchOverview(
         a.source.localeCompare(b.source) ||
         b.events - a.events,
     );
-
-  return {
-    ok: true,
-    overview: {
-      stats: stats.stats,
-      coverage,
-      agents,
-      agent_failures: agentFailures,
-      agent_zones_read: edgeResult.agentsRead,
-      zone_failures: edgeResult.zoneFailures,
-      edge_available: edgeAvailable,
-      // Выключенные сайты не считаются: цель, которой нельзя достичь, делает всю дробь
-      // бессмысленной — «9 из 14» звучит как недоделанная работа, хотя четырнадцатый
-      // выключен навсегда и счётчику там негде стоять.
-      sites_total: LIVE_SITES.length,
-      sites_reporting: LIVE_SITES.filter((s) => reporting.has(s.id)).length,
-      stores,
-      search,
-      search_daily: searchDaily,
-      history,
-      apps: Object.fromEntries(APPS.map((a) => [a.id, a.storeId])),
-    },
-  };
 }
 
 type EdgeResult = {

@@ -1,0 +1,145 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`fetchOverview, all three parties answering > assembles them side by side and never sums them 1`] = `
+{
+  "agent_failures": [],
+  "agent_zones_read": 1,
+  "agents": [
+    {
+      "agents": [
+        {
+          "agent": "GPTBot",
+          "category": "AI Crawler",
+          "operator": "OpenAI",
+          "requests": 7,
+        },
+      ],
+      "ai_paths": [],
+      "ai_requests": 7,
+      "by_host": [
+        {
+          "host": "visayes.app",
+          "requests": 7,
+        },
+      ],
+      "categories": [
+        {
+          "category": "AI Crawler",
+          "requests": 7,
+        },
+      ],
+      "zone": "visayes.app",
+    },
+  ],
+  "coverage": [
+    {
+      "edge_page_views": 48,
+      "edge_uniques": 21,
+      "our_page_views": 12,
+      "ratio": 0.25,
+      "sites": [
+        "visaphoto",
+      ],
+      "zone": "visayes.app",
+    },
+  ],
+  "edge_available": true,
+  "history": [
+    {
+      "day": "2026-11-14",
+      "page_views": 14,
+      "provider": "ga4",
+      "source": "visaphoto",
+    },
+    {
+      "day": "2026-11-14",
+      "page_views": 11,
+      "provider": "own",
+      "source": "visaphoto",
+    },
+    {
+      "day": "2026-11-20",
+      "page_views": 5,
+      "provider": "own",
+      "source": "visaphoto",
+    },
+  ],
+  "people_days": 9,
+  "search": [
+    {
+      "clicks": 3,
+      "impressions": 100,
+      "key": "visa photo",
+      "kind": "query",
+      "position": 7.4,
+      "site": "visaphoto",
+    },
+  ],
+  "search_daily": [
+    {
+      "day": "2026-11-11",
+      "events": 40,
+      "source": "visaphoto",
+    },
+    {
+      "day": "2026-11-17",
+      "events": 60,
+      "source": "visaphoto",
+    },
+  ],
+  "sites_reporting": 2,
+  "sources": [
+    {
+      "ai_requests": undefined,
+      "bot_events": 50,
+      "domain": "rustman.org",
+      "engaged": 0,
+      "events": 50,
+      "max_sample": 1,
+      "name": "agentboard",
+      "page_views": 0,
+      "people_seen": 0,
+      "platform": "server",
+      "source": "agentboard",
+      "url": undefined,
+    },
+    {
+      "ai_requests": 7,
+      "bot_events": 4,
+      "domain": "visayes.app",
+      "engaged": 5,
+      "events": 30,
+      "max_sample": 1,
+      "name": "VisaYes",
+      "page_views": 12,
+      "people_seen": 6,
+      "platform": "web",
+      "source": "visaphoto",
+      "url": "https://visayes.app",
+    },
+    {
+      "ai_requests": undefined,
+      "bot_events": 0,
+      "domain": "visayes.app",
+      "engaged": 0,
+      "events": 9,
+      "max_sample": 2,
+      "name": "VisaYes",
+      "page_views": 0,
+      "people_seen": 3,
+      "platform": "ios",
+      "source": "visaphoto",
+      "url": undefined,
+    },
+  ],
+  "stores": [
+    {
+      "metric": "installs",
+      "provider": "appstore",
+      "source": "visaphoto",
+      "value": 7,
+    },
+  ],
+  "zone_failures": [],
+}
+`;
