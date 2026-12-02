@@ -7,6 +7,7 @@
  *
  * Pure: rows in, findings out, no clock (today is an input) and no I/O. The CLI fetches.
  */
+import { DAY_MS, dayBefore } from "./days";
 
 export type TruthInput = {
   /** UTC day the check runs on, YYYY-MM-DD. */
@@ -23,6 +24,48 @@ export type TruthInput = {
 
 export type Finding = { rule: string; subject: string; detail: string };
 
+/**
+ * The four reads behind a TruthInput, in the order `truthInput` expects their results.
+ *
+ * Here rather than in the CLI because each window belongs to a rule below: the copy rule wants
+ * a fortnight of settled search data, the counter rule a week where both counters have
+ * written, the spike rule enough history for a median. `today` is interpolated, so it is
+ * checked for shape first — the CLI passes the clock, but nothing here should depend on that.
+ */
+export function truthQueries(today: string): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error(`today must be YYYY-MM-DD, got ${today}`);
+  const day = (back: number) => dayBefore(today, back);
+  return [
+    // Search Console lags three days; fourteen days of it.
+    `SELECT site, SUM(clicks) AS clicks, SUM(impressions) AS impressions FROM search_daily
+       WHERE kind = 'query' AND day BETWEEN '${day(16)}' AND '${day(3)}' GROUP BY site`,
+    `SELECT provider, source, through, date(ran / 1000, 'unixepoch') AS ran, note FROM store_sync`,
+    // GA4 lands a day after ours; a week where both have written.
+    `SELECT source, provider, SUM(page_views) AS views FROM page_daily
+       WHERE day BETWEEN '${day(9)}' AND '${day(3)}' GROUP BY source, provider`,
+    `SELECT source, day, value AS people FROM own_daily
+       WHERE platform = 'web' AND metric = 'people' AND day BETWEEN '${day(17)}' AND '${day(1)}'`,
+  ];
+}
+
+/**
+ * Result sets of `truthQueries`, in order, into the shape the rules read.
+ *
+ * Two counters only where the registry says there are two (`withGa`). A site that dropped GA
+ * keeps its `ga4` history in D1, and a window straddling the day it left reads as one counter
+ * blind (superduperai, 7 Nov 2026: own 262 vs ga4 92, all of the 92 from before the switch).
+ */
+export function truthInput(today: string, results: unknown[][], withGa: ReadonlySet<string>): TruthInput {
+  if (results.length !== 4) throw new Error(`truth: expected 4 result sets from D1, got ${results.length}`);
+  return {
+    today,
+    search: results[0] as TruthInput["search"],
+    syncs: results[1] as TruthInput["syncs"],
+    pages: (results[2] as TruthInput["pages"]).filter((p) => withGa.has(p.source)),
+    people: results[3] as TruthInput["people"],
+  };
+}
+
 /** Below this a coincidence is plausible: two dead sites both at 0 or 1 impressions. */
 const COPY_MIN_IMPRESSIONS = 10;
 /** A run counts as current within this many days; older ones are not this job's state. */
@@ -37,7 +80,7 @@ const SPIKE_RATIO = 3;
 const SPIKE_MIN_PEOPLE = 20;
 const SPIKE_RECENT_DAYS = 3;
 
-const daysBetween = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / 86_400_000;
+const daysBetween = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / DAY_MS;
 
 const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);

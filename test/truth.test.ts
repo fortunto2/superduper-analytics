@@ -101,3 +101,38 @@ describe("does the data lie", () => {
     );
   });
 });
+
+import { truthInput, truthQueries } from "../src/truth";
+
+describe("what make truth asks D1", () => {
+  const sql = truthQueries("2026-11-04");
+
+  it("asks four questions, each over the window its rule needs", () => {
+    expect(sql).toHaveLength(4);
+    // Fourteen settled days of search, ending where Google's three-day lag ends.
+    expect(sql[0]).toContain("BETWEEN '2026-10-19' AND '2026-11-01'");
+    expect(sql[1]).toContain("FROM store_sync");
+    // A week where both counters have written.
+    expect(sql[2]).toContain("BETWEEN '2026-10-26' AND '2026-11-01'");
+    // Enough history for the spike rule's median, up to yesterday.
+    expect(sql[3]).toContain("BETWEEN '2026-10-18' AND '2026-11-03'");
+  });
+
+  it("refuses a day that is not a day — it is interpolated into SQL", () => {
+    expect(() => truthQueries("2026-11-04' OR 1=1 --")).toThrow(/YYYY-MM-DD/);
+  });
+
+  it("only compares counters on sites the registry says have two", () => {
+    const pages = [
+      { source: "life2film", provider: "own", views: 600 },
+      { source: "dropped-ga", provider: "ga4", views: 92 },
+    ];
+    const input = truthInput("2026-11-04", [[], [], pages, []], new Set(["life2film"]));
+    expect(input.pages).toEqual([pages[0]]);
+    expect(input.today).toBe("2026-11-04");
+  });
+
+  it("refuses a short answer rather than reading the wrong set as the right one", () => {
+    expect(() => truthInput("2026-11-04", [[], []], new Set())).toThrow(/expected 4 result sets/);
+  });
+});

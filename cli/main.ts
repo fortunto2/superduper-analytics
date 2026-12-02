@@ -19,7 +19,8 @@ import { join } from "node:path";
 import type { EdgeContext } from "../src/ingest";
 import { SITES } from "../src/registry.generated";
 import { MAX_EVENTS_PER_REQUEST } from "../src/schema";
-import { truthFindings, truthSummary, type TruthInput } from "../src/truth";
+import { utcDay } from "../src/days";
+import { truthFindings, truthInput, truthQueries, truthSummary } from "../src/truth";
 import { fetchAgents, renderAgents } from "./agents";
 import { checkRegistry, readRegistry, renderGenerated, sourceIdsOf } from "./registry";
 
@@ -197,37 +198,16 @@ async function replay(): Promise<void> {
  * One call for all four queries — each wrangler start costs seconds.
  */
 function truth(): void {
-  const today = new Date().toISOString().slice(0, 10);
-  const day = (back: number) => new Date(Date.parse(today) - back * 86_400_000).toISOString().slice(0, 10);
-  const sql = [
-    // Search Console lags three days; fourteen days of it.
-    `SELECT site, SUM(clicks) AS clicks, SUM(impressions) AS impressions FROM search_daily
-       WHERE kind = 'query' AND day BETWEEN '${day(16)}' AND '${day(3)}' GROUP BY site`,
-    `SELECT provider, source, through, date(ran / 1000, 'unixepoch') AS ran, note FROM store_sync`,
-    // GA4 lands a day after ours; a week where both have written.
-    `SELECT source, provider, SUM(page_views) AS views FROM page_daily
-       WHERE day BETWEEN '${day(9)}' AND '${day(3)}' GROUP BY source, provider`,
-    `SELECT source, day, value AS people FROM own_daily
-       WHERE platform = 'web' AND metric = 'people' AND day BETWEEN '${day(17)}' AND '${day(1)}'`,
-  ].join(";\n");
+  const today = utcDay(Date.now());
+  const sql = truthQueries(today).join(";\n");
   const raw = execFileSync(
     "pnpm",
     ["-s", "wrangler", "d1", "execute", "superduper-stores", "--remote", "--json", "--command", sql],
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] },
   );
   const results = (JSON.parse(raw) as { results: unknown[] }[]).map((r) => r.results);
-  if (results.length !== 4) fail(`truth: expected 4 result sets from D1, got ${results.length}`);
-  // Two counters only where the registry says there are two. A site that dropped GA keeps its
-  // `ga4` history in D1, and a window straddling the day it left reads as one counter blind
-  // (superduperai, 7 Nov 2026: own 262 vs ga4 92, all of the 92 from before the switch).
   const withGa = new Set(SITES.filter((s) => s.ga !== "").map((s) => s.id as string));
-  const input = {
-    today,
-    search: results[0],
-    syncs: results[1],
-    pages: (results[2] as TruthInput["pages"]).filter((p) => withGa.has(p.source)),
-    people: results[3],
-  } as TruthInput;
+  const input = truthInput(today, results, withGa);
   const findings = truthFindings(input);
   for (const f of findings) console.log(`${f.rule.padEnd(13)} ${f.subject}: ${f.detail}`);
   console.log(truthSummary(input, findings));
