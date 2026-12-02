@@ -88,28 +88,44 @@ function cacheKey(c: { env: Bindings; req: { url: string } }): Request {
   return new Request(url.toString());
 }
 
-/** Every keyed read answers with this; the open page sets its own, public one. */
-const PRIVATE_CACHE = `private, max-age=${STATS_CACHE_SECONDS}`;
-
 /**
  * One edge-cached read. Seven routes carried these same six lines, and the copies are where a
  * cache bug hides: an error cached by one of them would look like missing data for two minutes.
  * Only a 2xx is stored — a failure is answered and forgotten, so the next request asks again.
+ *
+ * TWO HEADERS, AND THE DIFFERENCE IS THE WHOLE POINT. The Cache API does not store a response
+ * marked `private` — `cache.put` accepts it and keeps nothing. Every keyed route used to put
+ * exactly such a response, so this cache never had a hit and each dashboard refresh paid the
+ * full seven metered queries the comments above say it is here to save. Measured in workerd,
+ * 2026-12-02: put with `private, max-age=120` → miss; with `public, max-age=120` → hit.
+ *
+ * So the STORED copy says `public` — it lives in this colo's cache under a key only this
+ * Worker builds, behind the auth middleware — and what the CLIENT receives, hit or miss, says
+ * what the route asked for. A keyed read never leaves here marked `public`.
  */
 async function throughCache(
   c: Context<{ Bindings: Bindings }>,
-  cacheControl: string,
+  visibility: "private" | "public",
+  seconds: number,
   produce: () => Promise<Response>,
 ): Promise<Response> {
   const cache = caches.default;
   const key = cacheKey(c);
+  const forClient = `${visibility}, max-age=${seconds}`;
+
   const cached = await cache.match(key);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) {
+    const hit = new Response(cached.body, cached);
+    hit.headers.set("cache-control", forClient);
+    return hit;
+  }
 
   const response = await produce();
   if (!response.ok) return response;
-  response.headers.set("cache-control", cacheControl);
-  c.executionCtx.waitUntil(cache.put(key, response.clone()));
+  const stored = new Response(response.clone().body, response);
+  stored.headers.set("cache-control", `public, max-age=${seconds}`);
+  c.executionCtx.waitUntil(cache.put(key, stored));
+  response.headers.set("cache-control", forClient);
   return response;
 }
 
@@ -200,7 +216,7 @@ app.get("/open", (c) => {
 });
 
 app.get("/open.json", (c) =>
-  throughCache(c, `public, max-age=${OPEN_CACHE_SECONDS}`, async () => {
+  throughCache(c, "public", OPEN_CACHE_SECONDS, async () => {
     const response = c.json(await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now()));
     // Anyone may read it — that is the point — so anyone may fetch it from their own page too.
     response.headers.set("access-control-allow-origin", "*");
@@ -402,7 +418,7 @@ app.post("/hooks/mailroom", async (c) => {
  * a number that has not changed.
  */
 app.get("/v1/stats", (c) =>
-  throughCache(c, PRIVATE_CACHE, async () => {
+  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
     const result = await fetchStats(c.env, windowDays(c));
     return result.ok ? c.json(result.stats) : c.json(result.body, result.status);
   }),
@@ -414,7 +430,7 @@ app.get("/v1/stats", (c) =>
  * metered, and this one makes three upstream calls rather than one.
  */
 app.get("/v1/overview", (c) =>
-  throughCache(c, PRIVATE_CACHE, async () => {
+  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
     const result = await fetchOverview(c.env, windowDays(c), Date.now());
     return result.ok
       ? c.json(result.overview)
@@ -427,7 +443,7 @@ app.get("/v1/overview", (c) =>
  * запроса по требованию вместо постоянной платы на каждом рендере обзора.
  */
 app.get("/v1/network", (c) =>
-  throughCache(c, PRIVATE_CACHE, async () => {
+  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
     const result = await fetchNetwork(c.env, windowDays(c));
     return result.ok ? c.json(result.network) : c.json(result.body, result.status);
   }),
@@ -445,7 +461,7 @@ app.get("/v1/metric", async (c) => {
   if (name === undefined || name === "") {
     return c.json({ error: "name_required", message: "pass ?name=<metric from registry/sources.yaml>" }, 400);
   }
-  return throughCache(c, PRIVATE_CACHE, async () => {
+  return throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
     const result = await fetchMetric(c.env, name, windowDays(c));
     return result.ok ? c.json(result.metric) : c.json(result.body, result.status);
   });
@@ -463,7 +479,7 @@ app.get("/v1/metric", async (c) => {
  * человеко-дней с установками — ровно та ошибка, от которой весь этот проект отгораживается.
  */
 app.get("/v1/retention", (c) =>
-  throughCache(c, PRIVATE_CACHE, async () => {
+  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
     const result = await fetchRetention(c.env, windowDays(c), Date.now());
     return result.ok ? c.json(result.retention) : c.json(result.body, result.status);
   }),
@@ -474,7 +490,7 @@ app.get("/v1/retention", (c) =>
  * один запрос по требованию вместо восьмого на каждый рендер.
  */
 app.get("/v1/conversion", (c) =>
-  throughCache(c, PRIVATE_CACHE, async () => {
+  throughCache(c, "private", STATS_CACHE_SECONDS, async () => {
     const rawMin = c.req.query("min_views");
     const result = await fetchConversion(
       c.env,

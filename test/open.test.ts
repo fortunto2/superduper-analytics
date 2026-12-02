@@ -38,6 +38,11 @@ describe("the public routes", () => {
     const res = await SELF.fetch("https://analytics.example/open.json");
     expect(res.status).toBe(200);
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=900");
+    // The cached copy must keep both headers: a hit that lost CORS would break every embed.
+    const again = await SELF.fetch("https://analytics.example/open.json");
+    expect(again.headers.get("access-control-allow-origin")).toBe("*");
+    expect(again.headers.get("cache-control")).toBe("public, max-age=900");
     const body = (await res.json()) as { products: unknown[]; source: string };
     // Named, so a reader never has to guess whose arithmetic produced the numbers.
     expect(body.source).toBe("own-counter");

@@ -114,6 +114,31 @@ describe("the edge cache in front of every keyed read", () => {
     expect(((await again.json()) as { window_days: number }).window_days).toBe(998);
   });
 
+  it("answers the second identical read from the cache, without asking the store again", async () => {
+    // Counted at the upstream, because a status code cannot tell a hit from a recompute. This
+    // is the test that was missing while `cache.put` silently kept nothing: the response was
+    // marked `private`, and the Cache API does not store those.
+    const upstream = vi.fn(async () => new Response(JSON.stringify({ data: [] })));
+    vi.stubGlobal("fetch", upstream);
+    try {
+      const network = () => SELF.fetch(`https://analytics.example/v1/network?days=5&k=${env.DASHBOARD_KEY}`);
+      const first = await network();
+      expect(first.status).toBe(200);
+      const asked = upstream.mock.calls.length;
+      expect(asked).toBeGreaterThan(0);
+
+      const second = await network();
+      expect(second.status).toBe(200);
+      expect(upstream.mock.calls.length).toBe(asked);
+      expect(await second.json()).toEqual(await first.json());
+      // Stored as public, because nothing else is stored at all — but never SENT as public.
+      expect(first.headers.get("cache-control")).toBe("private, max-age=120");
+      expect(second.headers.get("cache-control")).toBe("private, max-age=120");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("never stores a failure — the next request must ask again", async () => {
     const res = await stats("?days=nope");
     expect(res.status).toBe(400);
