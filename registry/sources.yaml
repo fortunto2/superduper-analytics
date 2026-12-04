@@ -25,6 +25,10 @@ sites:
   - id: superduperai
     url: https://superduperai.co
     public: true
+  # DKIM census checker (discovery-lab/dkim-census); moves to superduperai.co/tools/email-check, then 301 (Dec 2026).
+  - id: dkim-check
+    url: https://check.superduperai.co
+    public: false
   - id: live2play
     url: https://live2play.superduperai.co
     public: true
