@@ -141,3 +141,20 @@ key (`sda_off`) in its own localStorage, and from then on that browser's events 
 automation — the bots column, never people. `?sda=on` undoes it. Nothing is written for a visitor
 who did not ask, so the privacy text stays true. `/dashboard/me` lists the link for every live
 site in the registry; the flag is per site and per browser, so it is one click on each.
+
+## Errors (since 6 Dec 2026)
+
+The browser side needs nothing: the same `sda.js` tag reports uncaught errors, unhandled
+rejections and failed same-origin images/scripts/video as `js_error` (5 per page, deduped,
+extensions and foreign origins dropped, query strings and e-mails stripped). Optional attributes:
+`data-errors="off"`, `data-errors-allow="cdn.example.com,other.host"`.
+
+Server side (Pages Functions / Workers): `superduper-site-kit/errors`.
+
+```ts
+// functions/_middleware.ts
+import { errorReporting } from 'superduper-site-kit/errors';
+export const onRequest = [errorReporting({ source: '<registry id>' }), /* other middleware */];
+```
+
+Read them at `/dashboard/errors`, `GET /v1/errors?days=7&source=<id>`, or the MCP tool `errors`.

@@ -7,15 +7,19 @@ Decisions
 - Server helper lives in superduper-site-kit (`superduper-site-kit/errors`), not copied per site.
 
 Tasks
-- [ ] schema: Event.error, blob18 fingerprint, EnrichedEvent.error
-- [ ] src/errors/fingerprint.ts: scrub, normalize, topFrame, fingerprint (+tests)
-- [ ] ingest lifts error → fingerprint; D1 write in /e via waitUntil, cap per request
-- [ ] db/schema.sql tables + prune in daily cron (30 d)
-- [ ] snippet: error / unhandledrejection / resource, filters, 5 per page, budget
-- [ ] goals query excludes js_error/server_error
-- [ ] /v1/errors + /dashboard/errors page + link
-- [ ] MCP tool `errors`
-- [ ] site-kit `errors` export: reportError + withErrorReporting middleware
-- [ ] wire superduperai-site, life2film-landing, solopreneur/blog (rustman.org)
-- [ ] deploy analytics (make db, make deploy), planted errors, screenshot, remove
-- [ ] analytics-loop line, report to voice-tools session, wiki/capture
+- [x] schema: Event.error, blob18 fingerprint, EnrichedEvent.error
+- [x] src/errors/fingerprint.ts: scrub, normalize, topFrame, fingerprint (+tests)
+- [x] ingest lifts error → fingerprint; D1 write in /e via waitUntil, cap per request
+- [x] db/schema.sql tables + prune in daily cron (30 d)
+- [x] snippet: error / unhandledrejection / resource, filters, 5 per page, budget
+- [x] goals query excludes js_error/server_error
+- [x] /v1/errors + /dashboard/errors page + link
+- [x] MCP tool `errors`
+- [x] site-kit `errors` export: reportError + withErrorReporting middleware
+- [x] wire superduperai-site, life2film-landing, solopreneur/blog (rustman.org)
+- [x] deploy analytics (make db, make deploy), planted errors, screenshot, remove
+- [x] analytics-loop line, report to voice-tools session, wiki/capture
+
+Proof (6 Dec 2026, 01:00-01:03 UTC): planted /sda-boom on all three sites → 12 groups
+(server, error, rejection, resource × 3) on /dashboard/errors; screenshot _work/errors-page.png.
+Plants reverted and redeployed; planted rows deleted from D1.
