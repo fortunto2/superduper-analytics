@@ -87,7 +87,7 @@
 
 /** Bumped when the served snippet changes. It is the ETag, so a stale browser revalidates
  * with a 304 instead of downloading the string again — see the /sda.js route. */
-export const SNIPPET_VERSION = "6";
+export const SNIPPET_VERSION = "7";
 
 /** An hour: long enough to be free in practice, short enough that a fix lands the same day. */
 export const SNIPPET_CACHE_SECONDS = 3600;
@@ -151,6 +151,7 @@ w.addEventListener("popstate",route);
 var own=location.origin,allow=(s&&s.dataset.errorsAllow||"").split(","),errs=0,eseen={};
 function ours(u){if(!u)return 1;if(/extension:/.test(u))return 0;var o=u.match(/^[a-z]+:[/][/]([^/]+)/);return !o||o[0]==own||allow.indexOf(o[1])>=0}
 function clean(t){return String(t||"").slice(0,3000).replace(/([a-z0-9/._-])[?#][^ ):'"]*/gi,"$1").replace(/[a-z0-9._%+-]+@[a-z0-9-]+[.][a-z.]+/gi,"<email>")}
+function em(x,f){return x&&x.message?(x.name||"Error")+": "+x.message:f}
 function rep(kind,msg,stack,file){
 msg=clean(msg);stack=clean(stack);
 var top=(stack.replace(msg,"").match(/[a-z-]+:[/][/][^ )]+/)||[])[0];
@@ -162,9 +163,9 @@ if(!s||s.dataset.errors!="off"){
 w.addEventListener("error",function(e){
 var t=e.target,u,er=e.error;
 if(t&&t!=w&&t.tagName){u=t.currentSrc||t.src||t.href;return u&&rep("resource",t.tagName.toLowerCase()+" failed to load: "+u.replace(own,""),"",u)}
-rep("error",e.message||er&&er.message,er&&er.stack,e.filename)
+rep("error",em(er,e.message),er&&er.stack,e.filename)
 },true);
-w.addEventListener("unhandledrejection",function(e){var r=e.reason;rep("rejection",r&&r.message||String(r),r&&r.stack)})
+w.addEventListener("unhandledrejection",function(e){var r=e.reason;rep("rejection",em(r,String(r)),r&&r.stack)})
 }
 w.sda=push;
 if(queued)[].forEach.call(queued,function(a){push.apply(null,a)});

@@ -478,20 +478,22 @@ describe("catching what breaks on the page", () => {
 
   it("reports an uncaught error with a scrubbed stack, once per fingerprint", () => {
     const { sent, hide, fire, win } = run("superduperai");
-    const e = { target: win, message: "x is undefined", filename: "https://example.com/app.js", error: { message: "x is undefined", stack: STACK } };
+    // Chrome puts "Uncaught " in front of event.message, Firefox does not: the Error itself is
+    // what is read, so one bug is one fingerprint in every browser.
+    const e = { target: win, message: "Uncaught TypeError: x is undefined", filename: "https://example.com/app.js", error: { name: "TypeError", message: "x is undefined", stack: STACK } };
     fire("error", e);
     fire("error", e);
     hide();
     const errs = errorsOf(sent);
     expect(errs).toHaveLength(1);
-    expect(errs[0]?.error).toEqual({ kind: "error", message: "x is undefined", stack: "TypeError: x is undefined\n    at f (https://example.com/app.js:3:9)" });
+    expect(errs[0]?.error).toEqual({ kind: "error", message: "TypeError: x is undefined", stack: "TypeError: x is undefined\n    at f (https://example.com/app.js:3:9)" });
   });
 
   it("reports an unhandled rejection, and strips e-mails from the message", () => {
     const { sent, hide, fire } = run("superduperai");
     fire("unhandledrejection", { reason: { message: "no account for jane@mail.example.com" } });
     hide();
-    expect(errorsOf(sent)[0]?.error).toMatchObject({ kind: "rejection", message: "no account for <email>" });
+    expect(errorsOf(sent)[0]?.error).toMatchObject({ kind: "rejection", message: "Error: no account for <email>" });
   });
 
   it("reports a failed image or script of our own origin as a resource error, path only", () => {
