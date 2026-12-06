@@ -85,6 +85,7 @@ describe("tools", () => {
       "content",
       "conversion",
       "counter_coverage",
+      "errors",
       "goals",
       "list_products",
       "metric",

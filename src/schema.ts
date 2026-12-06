@@ -6,6 +6,7 @@
  * comparable without a join, otherwise the funnel this project exists for cannot be built.
  */
 import { z } from "zod/v4";
+import type { ErrorSample } from "./errors/fingerprint";
 
 /** Ids come from registry/sources.yaml and are permanent — they partition the archive. */
 export const SourceId = z
@@ -36,6 +37,20 @@ export const MetricName = z
   .min(2)
   .max(40)
   .regex(/^[a-z][a-z0-9_]*$/, "snake_case, e.g. days_since_first");
+
+/**
+ * Что сломалось — у событий `js_error` (браузер) и `server_error` (функции сайтов).
+ *
+ * Отдельное поле, а не props: стек не лезет в 200 символов значения и не нужен в Analytics
+ * Engine — туда уходит только отпечаток (blob18). Сам образец с текстом и стеком живёт в D1,
+ * см. src/errors/. Отпечаток клиент НЕ присылает: его считает ingest, одним определением на
+ * всех, иначе браузер и сервер называли бы одну ошибку по-разному.
+ */
+export const ErrorReport = z.object({
+  kind: z.enum(["error", "rejection", "resource", "csp", "server"]),
+  message: z.string().min(1).max(1000),
+  stack: z.string().max(8192).optional(),
+});
 
 export const Event = z.object({
   /** Which site or app. Must exist in registry/sources.yaml — ingest rejects unknown ids. */
@@ -98,9 +113,14 @@ export const Event = z.object({
       campaign: z.string().max(64).optional(),
     })
     .optional(),
+
+  /** Только у событий-ошибок. Скраб и отпечаток — на краю, src/errors/fingerprint.ts. */
+  error: ErrorReport.optional(),
 });
 
 export type Event = z.infer<typeof Event>;
+
+
 
 /**
  * Analytics Engine limits, from the Cloudflare docs — the numbers the design must respect:
@@ -163,6 +183,9 @@ export const BLOB_SLOTS = [
   "device", // 17  phone / tablet / desktop, web only, из user-agent на краю. Дописано 2026-11-20:
   // карточка «скачай приложение» на life2film показывает iPhone или Mac по устройству, и без
   // слота нельзя было сказать, кому что показали и кто из них нажал.
+  "fingerprint", // 18  какая именно ошибка у js_error / server_error, считается на краю. Дописано
+  // 2026-12-06: «скольких людей задела эта ошибка» — это DISTINCT anon по отпечатку, а JSON
+  // в AE не разбирается. Пусто у всех остальных событий.
 ] as const;
 
 /**
@@ -268,6 +291,12 @@ export type EnrichedEvent = {
    * сайта произвольно, а из `data-sda-placement`, который ставит наш же обработчик кликов.
    */
   placement?: string;
+
+  /** Отпечаток ошибки, только у событий с `error`. Слот 18. */
+  fingerprint?: string;
+
+  /** Очищенный образец для D1. НЕ слот: стек в Analytics Engine не пишется. */
+  error?: ErrorSample;
 };
 
 /**

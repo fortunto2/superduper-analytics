@@ -112,6 +112,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
   <!-- Остальные входы в те же данные. Без этого о них помнит только тот, кто их написал:
        открытая страница и MCP не видны ниоткуда, и через месяц о них не вспомнит никто. -->
   <nav class="links">
+    <a href="/dashboard/errors" id="errlink">Errors</a>
     <a href="/open" target="_blank" rel="noopener">Open page &#8599;</a>
     <a href="/mcp" id="mcp" target="_blank" rel="noopener">MCP endpoint &#8599;</a>
     <a href="https://github.com/fortunto2/superduper-analytics" target="_blank" rel="noopener">Source &#8599;</a>
@@ -129,6 +130,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
 <script>
 var tip=document.getElementById('tip'),app=document.getElementById('app'),days=7;
 var key=new URLSearchParams(location.search).get('k');
+if(key)document.getElementById('errlink').href='/dashboard/errors?k='+encodeURIComponent(key);
 var fmt=function(n){return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?Math.round(n/1e3)+'k':n.toLocaleString('en-US')};
 var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
 

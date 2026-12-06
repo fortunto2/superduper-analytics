@@ -38,13 +38,15 @@ describe("the snippet as shipped", () => {
       new Blob([SNIPPET]).stream().pipeThrough(new CompressionStream("gzip")),
     );
     const bytes = (await gz.arrayBuffer()).byteLength;
-    expect(bytes).toBeLessThan(1400);
+    // 1400 → 2000 on 06.12.2026 with the brotli budget (error capture, see cli/size.mjs).
+    expect(bytes).toBeLessThan(2000);
   });
 
   // 2.5 → 2.75 KB on 30.10.2026 for `?sda=off`, the owner's opt-out (~105 raw bytes). Raised
   // deliberately: brotli, the budget a visitor pays, stayed under its 1200 in `make check`.
-  it("stays under 2.75 KB raw, so nothing careless creeps in under cover of compression", () => {
-    expect(new TextEncoder().encode(SNIPPET).length).toBeLessThan(2816);
+  // 2.75 → 4 KB on 06.12.2026 for error capture (~1.25 KB raw, +516 brotli; see cli/size.mjs).
+  it("stays under 4 KB raw, so nothing careless creeps in under cover of compression", () => {
+    expect(new TextEncoder().encode(SNIPPET).length).toBeLessThan(4096);
   });
 
   it("is syntactically valid — it is a string, so nothing else would catch a typo", () => {
@@ -90,6 +92,8 @@ function run(
     search?: string;
     /** The site's localStorage, shared between runs to model a return visit; `null` refuses access. */
     storage?: Map<string, string> | null;
+    /** Extra data-* attributes on the script tag, e.g. errors: "off". */
+    dataset?: Record<string, string>;
   } = {},
 ) {
   const store = opts.storage === undefined ? new Map<string, string>() : opts.storage;
@@ -98,13 +102,13 @@ function run(
   const viaCurrentScript = opts.viaCurrentScript !== false;
   const sent: unknown[] = [];
   const listeners: Record<string, ((e?: unknown) => void)[]> = {};
-  const scriptEl = { dataset: source === undefined ? {} : { source } };
+  const scriptEl = { dataset: source === undefined ? {} : { source, ...opts.dataset } };
 
   const win = {
     addEventListener: (type: string, fn: (e?: unknown) => void) => {
       (listeners[type] ??= []).push(fn);
     },
-    location: { pathname: "/pricing", host: "example.com", search: opts.search ?? "" },
+    location: { pathname: "/pricing", host: "example.com", origin: "https://example.com", search: opts.search ?? "" },
     history: { pushState: () => undefined, replaceState: () => undefined },
   } as Record<string, unknown>;
 
@@ -463,5 +467,71 @@ describe("carrying the campaign that produced the visit", () => {
     const r = run("carettafriends", { search: "?utm_source=telegram" });
     r.hide();
     expect(first(r)?.utm).toEqual({ source: "telegram" });
+  });
+});
+
+describe("catching what breaks on the page", () => {
+  type Sent = { events: { name: string; path?: string; error?: { kind: string; message: string; stack?: string } }[] };
+  const errorsOf = (sent: unknown[]) =>
+    (sent as Sent[]).flatMap((b) => b.events).filter((e) => e.name === "js_error");
+  const STACK = "TypeError: x is undefined\n    at f (https://example.com/app.js?v=2:3:9)";
+
+  it("reports an uncaught error with a scrubbed stack, once per fingerprint", () => {
+    const { sent, hide, fire, win } = run("superduperai");
+    const e = { target: win, message: "x is undefined", filename: "https://example.com/app.js", error: { message: "x is undefined", stack: STACK } };
+    fire("error", e);
+    fire("error", e);
+    hide();
+    const errs = errorsOf(sent);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]?.error).toEqual({ kind: "error", message: "x is undefined", stack: "TypeError: x is undefined\n    at f (https://example.com/app.js:3:9)" });
+  });
+
+  it("reports an unhandled rejection, and strips e-mails from the message", () => {
+    const { sent, hide, fire } = run("superduperai");
+    fire("unhandledrejection", { reason: { message: "no account for jane@mail.example.com" } });
+    hide();
+    expect(errorsOf(sent)[0]?.error).toMatchObject({ kind: "rejection", message: "no account for <email>" });
+  });
+
+  it("reports a failed image or script of our own origin as a resource error, path only", () => {
+    const { sent, hide, fire } = run("superduperai");
+    fire("error", { target: { tagName: "IMG", src: "https://example.com/img/hero.webp?w=800" } });
+    fire("error", { target: { tagName: "SCRIPT", src: "https://ads.thirdparty.net/x.js" } });
+    hide();
+    const errs = errorsOf(sent);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]?.error).toMatchObject({ kind: "resource", message: "img failed to load: /img/hero.webp" });
+  });
+
+  it("drops extensions, other origins and the opaque 'Script error.'", () => {
+    const { sent, hide, fire, win } = run("superduperai");
+    fire("error", { target: win, message: "Script error.", filename: "" });
+    fire("error", { target: win, message: "boom", filename: "chrome-extension://abc/content.js" });
+    fire("error", { target: win, message: "boom", filename: "https://cdn.other.com/lib.js" });
+    fire("unhandledrejection", { reason: { message: "ext", stack: "Error: ext\n at moz-extension://x/a.js:1:1" } });
+    hide();
+    expect(errorsOf(sent)).toHaveLength(0);
+  });
+
+  it("lets a whitelisted host through", () => {
+    const { sent, hide, fire, win } = run("superduperai", { dataset: { errorsAllow: "cdn.other.com" } });
+    fire("error", { target: win, message: "boom", filename: "https://cdn.other.com/lib.js" });
+    hide();
+    expect(errorsOf(sent)).toHaveLength(1);
+  });
+
+  it("sends at most five per page, whatever the page throws", () => {
+    const { sent, hide, fire, win } = run("superduperai");
+    for (let i = 0; i < 20; i++) fire("error", { target: win, message: `boom ${i}`, filename: "https://example.com/a.js" });
+    hide();
+    expect(errorsOf(sent)).toHaveLength(5);
+  });
+
+  it("is off when the tag says data-errors=off", () => {
+    const { sent, hide, fire, win } = run("superduperai", { dataset: { errors: "off" } });
+    fire("error", { target: win, message: "boom", filename: "https://example.com/a.js" });
+    hide();
+    expect(errorsOf(sent)).toHaveLength(0);
   });
 });

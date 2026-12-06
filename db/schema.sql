@@ -188,3 +188,38 @@ CREATE TABLE IF NOT EXISTS youtube_videos (
   fetched    INTEGER NOT NULL,
   PRIMARY KEY (source, video_id)
 ) WITHOUT ROWID;
+
+-- Ошибки: что сломалось у людей на сайтах и в функциях (js_error, server_error). src/errors/.
+--
+-- Analytics Engine хранит само событие и отпечаток в blob18 — оттуда «скольких задело»
+-- (DISTINCT anon). Здесь то, чего AE не умеет: текст и стек (до 4 КБ) последнего образца,
+-- первое и последнее появление, и ТОЧНЫЕ счётчики — ошибок мало, и сэмплирование, которое
+-- в AE прячет редкое событие, тут ни к чему. Живёт 30 дней: чистит утренний крон.
+CREATE TABLE IF NOT EXISTS error_groups (
+  source      TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  kind        TEXT NOT NULL,   -- error | rejection | resource | csp | server
+  platform    TEXT NOT NULL,
+  -- Последний образец. Человеческий образец не затирается ботовым: см. recordErrors.
+  message     TEXT NOT NULL,
+  stack       TEXT,
+  path        TEXT,
+  ua_kind     TEXT NOT NULL,
+  release     TEXT,
+  first_seen  INTEGER NOT NULL,
+  last_seen   INTEGER NOT NULL,
+  PRIMARY KEY (source, fingerprint)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS error_groups_last_seen ON error_groups (last_seen);
+
+-- По часам, а не по суткам: «за 24 часа» из суточных корзин — это то «сегодня», то «двое суток».
+-- 168 строк на отпечаток в неделю в худшем случае; на нашем объёме это ничто.
+CREATE TABLE IF NOT EXISTS error_hourly (
+  hour        INTEGER NOT NULL,  -- floor(ms / 3600000), UTC
+  source      TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  ua_kind     TEXT NOT NULL,     -- боты считаются, но отдельно: страница показывает людей
+  count       INTEGER NOT NULL,
+  PRIMARY KEY (hour, source, fingerprint, ua_kind)
+) WITHOUT ROWID;

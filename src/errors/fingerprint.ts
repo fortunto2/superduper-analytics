@@ -1,0 +1,125 @@
+/**
+ * What an error IS, decided at the edge: scrubbed text, its top frame and a fingerprint.
+ *
+ * Pure: no I/O, no clock. The fingerprint is computed HERE and not in the browser or in each
+ * site's server helper, so there is one definition of "the same error" for every client, and a
+ * change to it is a deploy instead of a rollout. The browser only dedupes within a page.
+ *
+ * Scrubbing runs here as well as in the clients: the clients strip the obvious (query strings,
+ * e-mails) so nothing leaves the visitor's machine, and this is the authoritative pass, because
+ * the ingest is open and a client is never trusted to have done it.
+ */
+
+/** Longest stack kept per sample. Enough for ~30 frames; a stack is a hint, not a core dump. */
+export const MAX_STACK_BYTES = 4096;
+export const MAX_MESSAGE_CHARS = 500;
+
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+const JWT = /\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g;
+const BEARER = /\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi;
+// Provider-style secrets: sk_live_…, pk_…, rk_…, xoxb-…, ghp_…, AKIA…
+const KEYLIKE = /\b(?:sk|pk|rk)_[A-Za-z0-9_]{10,}|\bxox[abpr]-[A-Za-z0-9-]{10,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[A-Z0-9]{12,}/g;
+// A query string or fragment on anything URL-shaped. Stops at whitespace, quotes and brackets;
+// a trailing `:line:col` (a stack frame's position) is put back, see scrub().
+const QUERY = /(?<=[\w/.~%-])[?#][^\s'"`()<>\]]*/g;
+
+/**
+ * Removes what must never be stored: query strings and fragments (reset tokens, e-mails, session
+ * ids live there), e-mail addresses, bearer tokens, JWTs and key-shaped strings.
+ */
+export function scrub(text: string): string {
+  return text
+    .replace(QUERY, (q) => /(?::\d+)+$/.exec(q)?.[0] ?? "")
+    .replace(JWT, "<jwt>")
+    .replace(BEARER, "$1 <token>")
+    .replace(KEYLIKE, "<key>")
+    .replace(EMAIL, "<email>");
+}
+
+/** Cut to a byte budget without splitting a UTF-16 surrogate pair. */
+export function capBytes(text: string, max: number): string {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= max) return text;
+  let cut = new TextDecoder().decode(bytes.slice(0, max));
+  if (cut.endsWith("�")) cut = cut.slice(0, -1);
+  return cut;
+}
+
+/**
+ * The message with its variable parts replaced, so `id 4121 not found` and `id 977 not found`
+ * are one error. Words stay: `(reading 'title')` names the bug, and folding it would merge
+ * unrelated ones.
+ */
+export function normalizeMessage(message: string): string {
+  return scrub(message)
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<uuid>")
+    .replace(/\b(?=[0-9a-f]*\d)[0-9a-f]{8,}\b/gi, "<hex>")
+    .replace(/\d+/g, "<n>")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 200);
+}
+
+/** Chrome/V8 (`at fn (url:1:2)`, `at url:1:2`) and Firefox/Safari (`fn@url:1:2`). */
+const V8_FRAME = /^\s*at\s+(?:.*?\()?(.+?):(\d+):\d+\)?\s*$/;
+const GECKO_FRAME = /^[^@\s]*@(.+?):(\d+):\d+\s*$/;
+
+/**
+ * A file stripped of what changes between deploys and between visitors: query, fragment, origin,
+ * and the content hash a bundler puts in the name (`index.C1x9_aB2.js` → `index.js`). Without
+ * the last one every deploy would mint a new fingerprint for the same bug.
+ */
+export function stableFile(file: string): string {
+  let path = file.replace(/[?#].*$/, "");
+  const m = /^[a-z][a-z0-9+.-]*:\/\/[^/]+(\/.*)?$/i.exec(path);
+  if (m) path = m[1] ?? "/";
+  return path.replace(/[.-][A-Za-z0-9_-]{8,}(?=\.m?js$)/, "");
+}
+
+/** `file:line` of the first frame that parses, or "" when the stack has none. */
+export function topFrame(stack: string | undefined): string {
+  if (!stack) return "";
+  for (const line of stack.split("\n")) {
+    const m = V8_FRAME.exec(line) ?? GECKO_FRAME.exec(line);
+    if (m) return `${stableFile(m[1]!)}:${m[2]}`;
+  }
+  return "";
+}
+
+/**
+ * cyrb53: a fast 53-bit string hash. Not cryptographic and not meant to be — it names a group,
+ * it guards nothing. Sync, unlike crypto.subtle, which keeps ingest free of awaits.
+ */
+function cyrb53(text: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, "0");
+}
+
+export type ErrorKind = "error" | "rejection" | "resource" | "csp" | "server";
+
+/** Same kind + same normalized message + same top frame = same error. */
+export function fingerprint(kind: ErrorKind, message: string, stack: string | undefined): string {
+  return cyrb53(`${kind}|${normalizeMessage(message)}|${topFrame(stack)}`);
+}
+
+export type ErrorSample = {
+  kind: ErrorKind;
+  message: string;
+  stack?: string;
+  fingerprint: string;
+};
+
+/** The stored form of a client's report: scrubbed, capped, fingerprinted. */
+export function toSample(input: { kind: ErrorKind; message: string; stack?: string }): ErrorSample {
+  const message = scrub(input.message).slice(0, MAX_MESSAGE_CHARS);
+  const stack = input.stack ? capBytes(scrub(input.stack), MAX_STACK_BYTES) : undefined;
+  return { kind: input.kind, message, stack, fingerprint: fingerprint(input.kind, message, stack) };
+}

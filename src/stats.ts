@@ -434,6 +434,9 @@ export function buildGoalsQuery(dataset: string, days: number): string {
     `WHERE timestamp > NOW() - INTERVAL '${days}' DAY`,
     "  AND blob9 != 'bot'",
     "  AND blob3 != 'page_viewed' AND blob3 != 'page_engaged'",
+    // Ошибки — не цели: у них своя страница (/dashboard/errors), и в списке целей они встали бы
+    // выше любой кнопки на сломанном сайте.
+    "  AND blob3 != 'js_error' AND blob3 != 'server_error'",
     "GROUP BY source, name, placement",
     "ORDER BY count DESC",
     "LIMIT 40",

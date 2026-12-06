@@ -87,7 +87,7 @@
 
 /** Bumped when the served snippet changes. It is the ETag, so a stale browser revalidates
  * with a 304 instead of downloading the string again — see the /sda.js route. */
-export const SNIPPET_VERSION = "5";
+export const SNIPPET_VERSION = "6";
 
 /** An hour: long enough to be free in practice, short enough that a fix lands the same day. */
 export const SNIPPET_CACHE_SECONDS = 3600;
@@ -123,8 +123,8 @@ if(!(nav.sendBeacon&&nav.sendBeacon(api,blob)))throw 0
 try{fetch(api,{method:"POST",body:body,keepalive:true,mode:"no-cors"})}catch(e2){}
 }
 }
-function push(name,props,metrics){
-buf.push({source:src,platform:"web",name:name,ts:Date.now(),path:path(),referrer:ref(),version:ver,auto:auto,utm:utm,props:props,metrics:metrics});
+function push(name,props,metrics,error){
+buf.push({source:src,platform:"web",name:name,ts:Date.now(),path:path(),referrer:ref(),version:ver,auto:auto,utm:utm,props:props,metrics:metrics,error:error});
 if(buf.length>=50)return flush();
 if(!timer)timer=setTimeout(flush,2000)
 }
@@ -148,6 +148,24 @@ var orig=history[m];
 history[m]=function(){var r=orig.apply(this,arguments);route();return r}
 });
 w.addEventListener("popstate",route);
+var own=location.origin,allow=(s&&s.dataset.errorsAllow||"").split(","),errs=0,eseen={};
+function ours(u){if(!u)return 1;if(/extension:/.test(u))return 0;var o=u.match(/^[a-z]+:[/][/]([^/]+)/);return !o||o[0]==own||allow.indexOf(o[1])>=0}
+function clean(t){return String(t||"").slice(0,3000).replace(/([a-z0-9/._-])[?#][^ ):'"]*/gi,"$1").replace(/[a-z0-9._%+-]+@[a-z0-9-]+[.][a-z.]+/gi,"<email>")}
+function rep(kind,msg,stack,file){
+msg=clean(msg);stack=clean(stack);
+var top=(stack.replace(msg,"").match(/[a-z-]+:[/][/][^ )]+/)||[])[0];
+if(errs>4||!msg||msg=="Script error."||!ours(file)||!ours(top)||/extension:/.test(stack))return;
+var k=kind+msg+top;if(eseen[k])return;eseen[k]=errs+=1;
+push("js_error",undefined,undefined,{kind:kind,message:msg.slice(0,1000),stack:stack||undefined})
+}
+if(!s||s.dataset.errors!="off"){
+w.addEventListener("error",function(e){
+var t=e.target,u,er=e.error;
+if(t&&t!=w&&t.tagName){u=t.currentSrc||t.src||t.href;return u&&rep("resource",t.tagName.toLowerCase()+" failed to load: "+u.replace(own,""),"",u)}
+rep("error",e.message||er&&er.message,er&&er.stack,e.filename)
+},true);
+w.addEventListener("unhandledrejection",function(e){var r=e.reason;rep("rejection",r&&r.message||String(r),r&&r.stack)})
+}
 w.sda=push;
 if(queued)[].forEach.call(queued,function(a){push.apply(null,a)});
 push("page_viewed")

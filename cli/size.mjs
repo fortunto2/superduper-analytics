@@ -12,7 +12,11 @@
 import { brotliCompressSync, gzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 
-const BROTLI_MAX = 1200;
+// 1200 → 1750 on 06.12.2026 for error capture (window error, unhandledrejection, failed
+// resources): +516 brotli. Considered a lazy second script loaded on the first error (~150
+// bytes here), rejected for now: a page that dies on load is exactly when a second request may
+// never happen, and that page is the one worth seeing.
+const BROTLI_MAX = 1750;
 
 const source = readFileSync(new URL("../src/snippet.ts", import.meta.url), "utf8");
 const body = source.match(/export const SNIPPET = `([\s\S]*?)`;\n/)?.[1];

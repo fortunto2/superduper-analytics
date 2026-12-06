@@ -54,6 +54,7 @@ src/sinks/           where events land. Dumb by design: positions, nothing else
 src/stats.ts         reads the hot store over the SQL API. Never writes; сюда же /v1/metric
 src/retention.ts     возвраты в приложениях, D1/D3/D7. Веб сюда не попадает никогда
 src/conversion.ts    цель ÷ просмотры той же страницы — «что улучшать»
+src/errors/          ошибки: fingerprint (скраб + отпечаток на краю), store (D1, 30 дней), page (/dashboard/errors). MCP `errors`
 src/network.ts       переходы между нашими продуктами: кто кого кормит
 src/stores/analytics-reports.ts  установки, УДАЛЕНИЯ и сессии от Apple. Асинхронный API в четыре шага
 src/stores/          what Apple and Google report: exact daily totals, in D1, not in AE

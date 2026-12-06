@@ -35,6 +35,7 @@ const full: EnrichedEvent = {
   placement: "studio-hero",
   asn: "7922",
   device: "phone",
+  fingerprint: "0a1b2c3d4e5f60",
 };
 
 describe("positions", () => {
@@ -59,6 +60,7 @@ describe("positions", () => {
       "studio-hero", // blob15 placement
       "7922", // blob16 asn
       "phone", // blob17 device
+      "0a1b2c3d4e5f60", // blob18 fingerprint
     ]);
   });
 

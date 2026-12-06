@@ -6,6 +6,7 @@
  * Sinks are not here — they are step 2 of the build order, and they consume `EnrichedEvent`.
  */
 import { isKnownSource } from "./registry";
+import { toSample } from "./errors/fingerprint";
 import { Batch, MAX_FREEFORM_BYTES, type EnrichedEvent, type Event } from "./schema";
 
 export type EdgeContext = {
@@ -231,6 +232,9 @@ function enrich(
 ): EnrichedEvent {
   // Заглушку отбрасываем ДО выбора, чтобы «прислал мусор» вело себя ровно как «не прислал».
   const claimed = usableAnon(event.anon);
+  // Скраб и отпечаток здесь, а не у клиента: ingest открыт, и клиенту не верят ни в том, что
+  // он вычистил адреса, ни в том, как он назвал ошибку.
+  const error = event.error ? toSample(event.error) : undefined;
   return {
     source: event.source,
     platform: event.platform,
@@ -256,6 +260,8 @@ function enrich(
     props_json,
     metrics_json,
     metrics: event.metrics,
+    fingerprint: error?.fingerprint,
+    error,
   };
 }
 

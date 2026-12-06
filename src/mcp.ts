@@ -35,6 +35,7 @@ import { METRIC_SLOTS } from "./registry";
 import { fetchMetric } from "./stats";
 import { fetchConversion } from "./conversion";
 import { RETENTION_DAYS } from "./schema";
+import { readErrors } from "./errors/store";
 import { runYoutubeTool, YOUTUBE_TOOLS, type YoutubeToolEnv } from "./youtube/tool";
 
 const SUPPORTED_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -207,6 +208,24 @@ const TOOLS = [
       "populations — the edge counts scrapers, we count browsers — so never divide one by the " +
       "other; read it as installed or not.",
     inputSchema: { type: "object", properties: { days: DAYS_PROPERTY } },
+  },
+  {
+    name: "errors",
+    title: "What breaks for people on the sites",
+    description:
+      "Browser and server errors grouped by fingerprint (same kind + normalized message + top " +
+      "frame): exact counts for the last 24 h and the window, people hit (a lower bound, browsers " +
+      "only), first and last seen, and the scrubbed message and stack of the latest occurrence. " +
+      "`new` marks a fingerprint first seen in the last 24 hours — a fresh regression. Bots are " +
+      "excluded. Kept 30 days. Read the stack before guessing at a cause.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        days: { type: "integer", minimum: 1, maximum: 30, description: "Window in days, 1..30. Default 7." },
+        source: { type: "string", description: "One registry id, e.g. life2film. Omit for all." },
+        only_new: { type: "boolean", description: "Only fingerprints first seen in the last 24 hours." },
+      },
+    },
   },
   ...YOUTUBE_TOOLS,
 ];
@@ -542,6 +561,26 @@ const OVERVIEW_TOOLS: Record<string, (overview: Overview, days: number) => ToolR
     }),
 };
 
+async function errorsTool(env: McpEnv, args: Record<string, unknown>, now: number): Promise<ToolResult> {
+  const asked = Number(args.days ?? 7);
+  const days = Number.isInteger(asked) && asked >= 1 ? Math.min(asked, 30) : 7;
+  const source = typeof args.source === "string" && args.source !== "" ? args.source : undefined;
+  if (!env.STORES) return { text: "The errors store (D1) is not bound.", isError: true };
+  const report = await readErrors({ ...env, STORES: env.STORES }, { days, source }, now);
+  const groups = args.only_new === true ? report.groups.filter((g) => g.new) : report.groups;
+  if (groups.length === 0) return { text: `No errors in ${days}d${source ? ` for ${source}` : ""}${args.only_new ? " first seen in the last 24h" : ""}.` };
+  const lines = groups.slice(0, 40).map((g) => {
+    const head = `${g.new ? "NEW " : ""}[${g.source}] ${g.kind}: ${g.message}`;
+    const nums = `24h ${g.count_24h}, ${days}d ${g.count_window}, people ${g.people ?? "n/a"}, first ${new Date(g.first_seen).toISOString()}, last ${new Date(g.last_seen).toISOString()}`;
+    const where = `path ${g.path ?? "-"}, ${g.platform}, release ${g.release ?? "-"}, fp ${g.fingerprint}`;
+    const stack = g.stack ? `\n  ${g.stack.split("\n").slice(0, 8).join("\n  ")}` : "";
+    return `${head}\n  ${nums}\n  ${where}${stack}`;
+  });
+  const more = groups.length > 40 ? `\n…and ${groups.length - 40} more.` : "";
+  const people = report.people_read ? "" : "\n(people could not be read from Analytics Engine)";
+  return { text: lines.join("\n\n") + more + people };
+}
+
 /** `undefined` means the name is in TOOLS and nothing here answers it — a server bug. */
 async function callTool(
   name: string,
@@ -551,6 +590,7 @@ async function callTool(
 ): Promise<ToolResult | undefined> {
   if (name === "list_products") return listProductsTool(env, now);
   if (name === "youtube" || name === "youtube_video") return runYoutubeTool(name, args, env, now);
+  if (name === "errors") return errorsTool(env, args, now);
 
   const days = windowDays(args);
 
