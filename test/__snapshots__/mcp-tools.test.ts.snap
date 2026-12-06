@@ -13,9 +13,9 @@ exports[`every tool, word for word > campaigns {} > isError 1`] = `false`;
 exports[`every tool, word for word > campaigns {} > text 1`] = `
 "Last 7 day(s), 3 campaign tag(s).
 
-- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, store clicks 2, bots 1
-- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, store clicks 2, bots 1
-- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, store clicks 2, bots 1
+- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, tool used 0, prompts copied 0, store clicks 2, bots 1
+- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, tool used 0, prompts copied 0, store clicks 2, bots 1
+- youtube-abc (youtube / video) on life2film — visits 20, engaged 9, tool used 0, prompts copied 0, store clicks 2, bots 1
 
 Store clicks are the last step we can see. What follows — product page views, installs, purchases — is attributed by Apple to the same tag, aggregate only."
 `;

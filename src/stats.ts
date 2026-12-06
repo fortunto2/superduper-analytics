@@ -255,6 +255,10 @@ export type CampaignTotal = {
   engaged: number;
   /** Clicks on a store button, when the site marks one up with `data-sda-event`. */
   store_clicks: number;
+  /** A prompt copied on a page the tagged link opened: the goal of a superduperai.co landing tool. */
+  prompt_copied: number;
+  /** A first interaction with a tool on such a page (`tool_used`, or life2film's `tool_run`). */
+  tool_used: number;
   /**
    * Bots that followed the tagged link. Kept rather than filtered away, because a campaign whose
    * row is all zeros except this one is not a broken tag — it is a link that got scraped and not
@@ -285,6 +289,9 @@ export function buildCampaignQuery(dataset: string, days: number): string {
     "  sum(if(blob9 != 'bot' AND blob3 = 'page_viewed', _sample_interval, 0)) AS page_views,",
     "  sum(if(blob9 != 'bot' AND blob3 = 'page_engaged', _sample_interval, 0)) AS engaged,",
     "  sum(if(blob9 != 'bot' AND blob3 = 'app_store_opened', _sample_interval, 0)) AS store_clicks,",
+    // the snippet puts the page's utm on every event of that page view, so goals carry the tag too
+    "  sum(if(blob9 != 'bot' AND blob3 = 'prompt_copied', _sample_interval, 0)) AS prompt_copied,",
+    "  sum(if(blob9 != 'bot' AND blob3 IN ('tool_used', 'tool_run'), _sample_interval, 0)) AS tool_used,",
     "  sum(if(blob9 = 'bot', _sample_interval, 0)) AS bot_views",
     `FROM ${dataset}`,
     `WHERE timestamp > NOW() - INTERVAL '${days}' DAY AND blob14 != ''`,
@@ -324,6 +331,8 @@ export function parseCampaigns(payload: unknown): CampaignTotal[] {
     page_views: Number(row.page_views ?? 0),
     engaged: Number(row.engaged ?? 0),
     store_clicks: Number(row.store_clicks ?? 0),
+    prompt_copied: Number(row.prompt_copied ?? 0),
+    tool_used: Number(row.tool_used ?? 0),
     bot_views: Number(row.bot_views ?? 0),
   }));
 }

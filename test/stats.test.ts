@@ -218,6 +218,8 @@ describe("what each campaign brought", () => {
           page_views: "12",
           engaged: "5",
           store_clicks: "2",
+          prompt_copied: "3",
+          tool_used: "4",
           bot_views: "1",
         },
       ],
@@ -231,6 +233,8 @@ describe("what each campaign brought", () => {
         page_views: 12,
         engaged: 5,
         store_clicks: 2,
+        prompt_copied: 3,
+        tool_used: 4,
         bot_views: 1,
       },
     ]);

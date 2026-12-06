@@ -76,7 +76,7 @@ const TOOLS = [
     name: "campaigns",
     title: "What each campaign brought",
     description:
-      "Visits, engaged visits and store-button clicks for every campaign tag seen in the " +
+      "Visits, engaged visits, tool use, prompts copied and store-button clicks for every campaign tag seen in the " +
       "window — one row per utm_campaign. This is OUR half of the funnel and it stops at the " +
       "store click; installs and revenue live in App Store Connect and join back by the same " +
       "tag, never by an identifier. A row whose visits are zero while bots are not is a link " +
@@ -456,7 +456,8 @@ function campaignsText(overview: Overview, days: number): ToolResult {
     const channel = [c.utm_source, c.utm_medium].filter(Boolean).join(" / ") || "unknown";
     return (
       `- ${c.utm_campaign} (${channel}) on ${c.source} — visits ${c.page_views}, ` +
-      `engaged ${c.engaged}, store clicks ${c.store_clicks}, bots ${c.bot_views}`
+      `engaged ${c.engaged}, tool used ${c.tool_used}, prompts copied ${c.prompt_copied}, ` +
+      `store clicks ${c.store_clicks}, bots ${c.bot_views}`
     );
   });
   return {
