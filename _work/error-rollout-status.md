@@ -5,7 +5,8 @@ withErrorReporting deployed. Privacy = the errors paragraph is live on the site'
 
 | source | browser | server | privacy | status |
 |---|---|---|---|---|
-| superduperai | done | done (Pages fn + workers/leads) | done (voice-tools) | done. sites/tr: not wired (voice-tools' tree) |
+| superduperai | done | done (Pages fn + workers/leads) | done (voice-tools) | done |
+| superduperai-tr | no sda.js yet (voice-tools) | done (voice-tools), source registered | pending (voice-tools) | partial |
 | life2film | done | done | done, 7 langs | done |
 | rustman | done | done | n/a: rustman.org has no privacy page | done |
 | visaphoto | done | done (Pages fn + workers/leads) | done, 9 langs | done |
