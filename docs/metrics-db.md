@@ -54,3 +54,28 @@ Every answer ends with `ingests`, i.e. how old each source is. A stale source mu
 - life2film `scripts/feedback_loop.py` loss terms.
 
 None of these need the LLM; the analytics-loop then reads `metrics_digest` instead of collecting.
+
+## Built after the plan (6 Dec, evening)
+
+- **solograph 0.23.12** (9fbd05c) serves the four tools above. They are listed only where the db exists, only on
+  stdio, and annotated readOnly and closed-world. They were checked live over stdio against the real file.
+- **Site health, weekly.** `solopreneur/harness/analytics-loop/site_health.py`, launchd `com.rustam.site-health`,
+  Mondays 05:30. It checks superduperai.co and life2film.com, about 65 s for both, stdlib only.
+  - **Pages:** every sitemap URL gets a status, a noindex check, and title and description lengths.
+  - **Links:** every link on those pages (internal and external, deduplicated) gets a status: HEAD first, GET when
+    HEAD is refused.
+  - **Orphans:** sitemap pages that no other page links to.
+  - **`changed_7d`:** sitemap entries whose `<lastmod>` falls within the last 7 days.
+  - **Where results go:** `metrics` as `site.<product>.<name>` (family `site`), and every bad link with its
+    page in `broken_links(site, day, page, target, status, kind, label)`.
+  - **Labels:** `broken`, `refused` (401/403/405/429), `error` (no answer) and `cf-email`.
+- **First run, 6 Dec:**
+  - **superduperai:** 317 URLs, all 200; 14 broken links to 12 targets, 4 orphans, 2 noindex in the sitemap.
+    - 9 of the broken links are superduper-dsp `skills/*` on GitHub, which return 404 to the public.
+    - The rest: `fortunto2/you2idea` (404), a press link on bernama (504), and a placeholder
+      `id{APP_ID}` App Store link in /library/hook-ab-test-campaign-links/.
+  - **life2film:** 421 URLs, all 200; 1 broken link (polyformproject license URL).
+  - **Every page on both sites** links `/cdn-cgi/l/email-protection`. That is Cloudflare Email Obfuscation, and
+    a crawler sees it as 404. It is likely most of Ahrefs' "links to broken page" (315). The fix is one zone
+    setting (Scrape Shield → Email Obfuscation off) or a plain `mailto:`; it is reported, not changed.
+  - **`changed_7d` is 0 on both:** the sitemaps carry no `<lastmod>`, so the IndexNow gap cannot be counted yet.
