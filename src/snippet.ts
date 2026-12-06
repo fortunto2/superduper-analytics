@@ -87,7 +87,7 @@
 
 /** Bumped when the served snippet changes. It is the ETag, so a stale browser revalidates
  * with a 304 instead of downloading the string again — see the /sda.js route. */
-export const SNIPPET_VERSION = "7";
+export const SNIPPET_VERSION = "8";
 
 /** An hour: long enough to be free in practice, short enough that a fix lands the same day. */
 export const SNIPPET_CACHE_SECONDS = 3600;
@@ -120,7 +120,7 @@ try{
 var blob=new Blob([body],{type:"text/plain"});
 if(!(nav.sendBeacon&&nav.sendBeacon(api,blob)))throw 0
 }catch(e){
-try{fetch(api,{method:"POST",body:body,keepalive:true,mode:"no-cors"})}catch(e2){}
+try{fetch(api,{method:"POST",body:body,keepalive:true,mode:"no-cors"}).catch(function(){})}catch(e2){}
 }
 }
 function push(name,props,metrics,error){

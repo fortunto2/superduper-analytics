@@ -94,6 +94,8 @@ function run(
     storage?: Map<string, string> | null;
     /** Extra data-* attributes on the script tag, e.g. errors: "off". */
     dataset?: Record<string, string>;
+    /** sendBeacon refuses (iOS Safari on pagehide, a full queue): the snippet falls back to fetch. */
+    beaconRefuses?: boolean;
   } = {},
 ) {
   const store = opts.storage === undefined ? new Map<string, string>() : opts.storage;
@@ -101,6 +103,8 @@ function run(
   const alerts: string[] = [];
   const viaCurrentScript = opts.viaCurrentScript !== false;
   const sent: unknown[] = [];
+  const fetched: unknown[] = [];
+  const caught = { n: 0 };
   const listeners: Record<string, ((e?: unknown) => void)[]> = {};
   const scriptEl = { dataset: source === undefined ? {} : { source, ...opts.dataset } };
 
@@ -130,6 +134,7 @@ function run(
       webdriver: opts.webdriver ?? false,
       userAgent: opts.ua ?? "Mozilla/5.0 (Macintosh) Safari/605.1.15",
       sendBeacon: (_url: string, blob: { parts: string[] }) => {
+        if (opts.beaconRefuses) return false;
         sent.push(JSON.parse(blob.parts[0] ?? "{}"));
         return true;
       },
@@ -143,7 +148,12 @@ function run(
     JSON,
     Array,
     URLSearchParams,
-    fetch: () => undefined,
+    // The fallback fetch is aborted when the page goes away; the snippet must handle that rejection.
+    fetch: (_url: string, init: { body: string }) => {
+      fetched.push(JSON.parse(init.body));
+      const p = Promise.reject(new DOMException("The operation was aborted.", "AbortError"));
+      return { catch: (fn: (e: unknown) => void) => { caught.n++; return p.catch(fn); } };
+    },
     // A browser that blocks storage throws on use (Safari private mode, a sandboxed frame).
     localStorage: {
       getItem: (k: string) => {
@@ -184,10 +194,20 @@ function run(
   };
   /** A click on `el`, which may be nested inside the element carrying the attribute. */
   const click = (el: unknown) => fire("click", { target: el });
-  return { sda, sent, hide, win, fire, click, writes, alerts };
+  return { sda, sent, fetched, caught, hide, win, fire, click, writes, alerts };
 }
 
 describe("the snippet running", () => {
+  // 6 Dec 2026: iOS Safari refused the beacon on leaving a page, the keepalive fetch was aborted, and
+  // its unhandled AbortError came back to /dashboard/errors as an error of superduperai.co itself.
+  it("falls back to fetch when the beacon is refused, and handles that fetch failing", () => {
+    const { sent, fetched, caught, hide } = run("superduperai", { beaconRefuses: true });
+    hide();
+    expect(sent).toHaveLength(0);
+    expect(fetched).toHaveLength(1);
+    expect(caught.n).toBe(1);
+  });
+
   it("reports a page view with the source, the path and an external referrer", () => {
     const { sent, hide } = run("superduperai");
     hide();
