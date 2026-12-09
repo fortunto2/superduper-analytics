@@ -82,6 +82,7 @@ describe("tools", () => {
     expect(body.result.tools.map(t => t.name).sort()).toEqual([
       "agent_traffic",
       "campaigns",
+      "channels",
       "content",
       "conversion",
       "counter_coverage",

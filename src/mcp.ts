@@ -25,6 +25,7 @@
  * Streamable HTTP, stateless, answering application/json. The spec permits a plain JSON reply
  * instead of opening an SSE stream, and with no session state a stream would carry nothing.
  */
+import { channelsText, fetchChannels } from "./channels";
 import { sameSecret } from "./access";
 import { formatAgentTraffic, formatCoverage } from "./edge-report";
 import { SITES, SOURCE_IDS } from "./registry.generated";
@@ -126,6 +127,17 @@ const TOOLS = [
       "JavaScript, so the web snippet never sees them; the one exception is agentboard, which " +
       "counts its own requests server-side and shows up in `traffic` as platform `server`.",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "channels",
+    title: "What each marketing channel brought",
+    description:
+      "Every channel from the registry (YouTube channels, Telegram, X, LinkedIn, Instagram, the newsletter) with " +
+      "the visits, engaged visits and goals it brought and which products they landed on. A visit belongs to a " +
+      "channel by its utm_source, else by referrer host (t.co is X). Also lists utm_source values and social " +
+      "referrers that no channel claims: those are the links to retag or the channels to add. Goals are events, " +
+      "not people or money.",
+    inputSchema: { type: "object", properties: { days: DAYS_PROPERTY } },
   },
   {
     name: "network",
@@ -598,6 +610,10 @@ async function callTool(
   // Эти спрашивают хранилище одним-двумя запросами каждый. Обзор стоит семи, а чтения
   // метрятся — поэтому они стоят ДО него и никогда его не зовут.
   if (name === "network") return networkTool(env, days);
+  if (name === "channels") {
+    const result = await fetchChannels(env, days);
+    return result.ok ? { text: channelsText(result.report) } : storeFailure(result.body);
+  }
   if (name === "metric") return metricTool(env, args, days);
   if (name === "retention") return retentionTool(env, days, now);
   if (name === "conversion") return conversionTool(env, args, days);

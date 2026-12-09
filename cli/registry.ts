@@ -77,22 +77,43 @@ const App = z.object({
 });
 
 /**
- * A YouTube channel we publish on. NOT an event source: a channel has no script to carry, so it
- * never appears in SOURCE_IDS and ingest rejects events claiming its id. It exists so that the
- * numbers YouTube reports about it (`store_daily`, `provider = 'youtube'`) have a registry id to
- * hang off, in the same namespace as everything else.
+ * A marketing channel: somewhere we publish that sends people to our products (a YouTube channel,
+ * a Telegram channel, an X or LinkedIn account, a mailing list). NOT an event source: a channel has
+ * no script to carry, so it never appears in SOURCE_IDS and ingest rejects events claiming its id.
  *
- * `channel_id` is public (it is in the channel's URL). `since` is the day the channel was
- * created, which is how far a first run reaches back: one report call covers the whole history,
- * so a backfill is not a campaign, it is the first run.
+ * One list for every channel, so a visit can be traced back to where it came from:
+ * - `utm_source` is the value every link we post there carries (defaults to the id). One channel,
+ *   one value: `tg_deeplearning`, never `telegram` on one post and `tg` on the next.
+ * - `referrers` are the hosts a click from there arrives with when the link is untagged (`t.co`).
+ * - `products` are the sites and apps the channel promotes; an empty list means a personal channel.
+ *
+ * A YouTube channel also has `channel_id` (public, from its URL) and `since` (creation day: how far
+ * a first report run reaches back). `sync: true` puts it in CHANNELS, which the daily YouTube job
+ * iterates; only a channel whose OAuth token the Worker holds may be synced.
  */
-const Channel = z.object({
+const ChannelBase = {
   id: SourceId,
-  channel_id: z.string().regex(/^UC[\w-]{22}$/, "a YouTube channel id: UC + 22 characters"),
   url: z.url(),
   name: z.string().min(1).optional(),
-  since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD"),
-});
+  handle: z.string().min(1).optional(),
+  lang: z.string().regex(/^[a-z]{2}$/).optional(),
+  utm_source: z.string().regex(/^[a-z0-9_.-]+$/, "lowercase utm_source").optional(),
+  referrers: z.array(z.string().regex(/^[a-z0-9.-]+$/, "a hostname")).default([]),
+  products: z.array(SourceId).default([]),
+};
+const Channel = z.discriminatedUnion("platform", [
+  z.object({
+    ...ChannelBase,
+    platform: z.literal("youtube"),
+    channel_id: z.string().regex(/^UC[\w-]{22}$/, "a YouTube channel id: UC + 22 characters"),
+    since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD").optional(),
+    sync: z.boolean().default(false),
+  }),
+  z.object({
+    ...ChannelBase,
+    platform: z.enum(["telegram", "x", "linkedin", "instagram", "facebook", "reddit", "email"]),
+  }),
+]);
 
 export const RegistryFile = z.object({
   sites: z.array(Site).min(1),
@@ -189,9 +210,27 @@ export function checkRegistry(
 
   // A channel id that is also an event source would let `store_daily` rows and events mean two
   // different things under one name.
+  const sourceIds = new Set(sourceIdsOf(registry));
+  const utm = new Map<string, string>();
+  const refs = new Map<string, string>();
+  const channelIds = new Set<string>();
   for (const channel of registry.channels) {
-    if (sourceIdsOf(registry).includes(channel.id)) {
-      problems.push(`channels: "${channel.id}" is already a site or app id`);
+    if (sourceIds.has(channel.id)) problems.push(`channels: "${channel.id}" is already a site or app id`);
+    if (channelIds.has(channel.id)) problems.push(`channels: duplicate id "${channel.id}"`);
+    channelIds.add(channel.id);
+    // two channels with one utm_source (or one referrer host) would make attribution a coin toss
+    const u = channel.utm_source ?? channel.id;
+    if (utm.has(u)) problems.push(`channels: utm_source "${u}" is used by both "${utm.get(u)}" and "${channel.id}"`);
+    utm.set(u, channel.id);
+    for (const r of channel.referrers) {
+      if (refs.has(r)) problems.push(`channels: referrer "${r}" is claimed by both "${refs.get(r)}" and "${channel.id}"`);
+      refs.set(r, channel.id);
+    }
+    if (channel.platform === "youtube" && channel.sync && !channel.since) {
+      problems.push(`channels: "${channel.id}" is synced but has no \`since\` (the day the channel was created)`);
+    }
+    for (const p of channel.products) {
+      if (!sourceIds.has(p)) problems.push(`channels: "${channel.id}" promotes "${p}", which is not a site or app id`);
     }
   }
 
@@ -255,7 +294,27 @@ export function channelsOf(
   registry: RegistryFile,
 ): { id: string; channelId: string; name: string; since: string }[] {
   return registry.channels
-    .map((c) => ({ id: c.id, channelId: c.channel_id, name: c.name ?? c.id, since: c.since }))
+    .flatMap((c) =>
+      c.platform === "youtube" && c.sync && c.since
+        ? [{ id: c.id, channelId: c.channel_id, name: c.name ?? c.id, since: c.since }]
+        : [],
+    )
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Every channel, for attribution: the utm_source its links carry and the referrer hosts of untagged clicks. */
+export function marketingOf(
+  registry: RegistryFile,
+): { id: string; platform: string; name: string; utmSource: string; referrers: string[]; products: string[] }[] {
+  return registry.channels
+    .map((c) => ({
+      id: c.id,
+      platform: c.platform,
+      name: c.name ?? c.handle ?? c.id,
+      utmSource: c.utm_source ?? c.id,
+      referrers: [...c.referrers].sort(),
+      products: [...c.products].sort(),
+    }))
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -276,6 +335,14 @@ export function renderGenerated(registry: RegistryFile): string {
       (c) =>
         `  { id: ${JSON.stringify(c.id)}, channelId: ${JSON.stringify(c.channelId)}, ` +
         `name: ${JSON.stringify(c.name)}, since: ${JSON.stringify(c.since)} },`,
+    )
+    .join("\n");
+  const marketing = marketingOf(registry)
+    .map(
+      (c) =>
+        `  { id: ${JSON.stringify(c.id)}, platform: ${JSON.stringify(c.platform)}, name: ${JSON.stringify(c.name)}, ` +
+        `utmSource: ${JSON.stringify(c.utmSource)}, referrers: ${JSON.stringify(c.referrers)}, ` +
+        `products: ${JSON.stringify(c.products)} },`,
     )
     .join("\n");
   const metrics = registry.metrics.map((m) => `  ${JSON.stringify(m)},`).join("\n");
@@ -310,10 +377,17 @@ export const APPS = [
 ${apps}
 ] as const;
 
-/** YouTube channels — not event sources, so absent from SOURCE_IDS. The daily YouTube job iterates this. */
+/** YouTube channels with \`sync: true\` — not event sources, so absent from SOURCE_IDS. The daily YouTube job iterates this. */
 export const CHANNELS = [
 ${channels}
 ] as const;
+
+/** Every marketing channel: how a visit is traced back to it (utm_source, referrer host) and what it promotes. */
+export const MARKETING_CHANNELS: readonly {
+  id: string; platform: string; name: string; utmSource: string; referrers: readonly string[]; products: readonly string[];
+}[] = [
+${marketing}
+];
 
 /**
  * Числовые размерности со своим double-слотом, В ПОРЯДКЕ ПОЗИЦИЙ: первая — double2, и так далее.

@@ -92,10 +92,27 @@ export const APPS = [
   { id: "swift-terminal", platform: "ios", storeId: "6758515520", site: null },
 ] as const;
 
-/** YouTube channels — not event sources, so absent from SOURCE_IDS. The daily YouTube job iterates this. */
+/** YouTube channels with `sync: true` — not event sources, so absent from SOURCE_IDS. The daily YouTube job iterates this. */
 export const CHANNELS = [
   { id: "rust-starman", channelId: "UCnLgMfncEual0Z19MDlspCw", name: "Rust Starman", since: "2020-10-14" },
 ] as const;
+
+/** Every marketing channel: how a visit is traced back to it (utm_source, referrer host) and what it promotes. */
+export const MARKETING_CHANNELS: readonly {
+  id: string; platform: string; name: string; utmSource: string; referrers: readonly string[]; products: readonly string[];
+}[] = [
+  { id: "ig-life2film", platform: "instagram", name: "Instagram @life2film", utmSource: "ig", referrers: ["instagram.com","l.instagram.com","www.instagram.com"], products: ["life2film"] },
+  { id: "linkedin-rustam", platform: "linkedin", name: "LinkedIn (Rustam)", utmSource: "linkedin", referrers: ["linkedin.com","lnkd.in","www.linkedin.com"], products: ["superduperai"] },
+  { id: "mailroom-life2film", platform: "email", name: "Life2Film newsletter (Mailroom)", utmSource: "email", referrers: [], products: ["life2film"] },
+  { id: "rust-starman", platform: "youtube", name: "Rust Starman", utmSource: "rust-starman", referrers: [], products: ["life2film","rustman"] },
+  { id: "tg-deeplearning", platform: "telegram", name: "Generative AI (@deeplearning_ru)", utmSource: "tg_deeplearning", referrers: [], products: ["superduperai"] },
+  { id: "tg-life2film", platform: "telegram", name: "@life2film (personal)", utmSource: "tg_life2film", referrers: [], products: ["life2film","rustman"] },
+  { id: "x-life2film", platform: "x", name: "X @life2film", utmSource: "x", referrers: ["t.co","x.com"], products: ["life2film","superduperai"] },
+  { id: "yt-life2film", platform: "youtube", name: "Life2Film", utmSource: "yt-life2film", referrers: [], products: ["life2film"] },
+  { id: "yt-superduperai", platform: "youtube", name: "SuperDuperAI", utmSource: "yt-superduperai", referrers: [], products: ["superduperai"] },
+  { id: "yt-superduperstartup", platform: "youtube", name: "SuperDuperStartup", utmSource: "yt-superduperstartup", referrers: [], products: ["rustman","superduperai"] },
+  { id: "yt-superrustyai", platform: "youtube", name: "SuperRustyAI", utmSource: "yt-superrustyai", referrers: [], products: ["rustman","superduperai"] },
+];
 
 /**
  * Числовые размерности со своим double-слотом, В ПОРЯДКЕ ПОЗИЦИЙ: первая — double2, и так далее.

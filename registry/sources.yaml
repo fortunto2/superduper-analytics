@@ -214,16 +214,114 @@ apps:
     platform: macos
     bundle_id: co.superduperai.supervox
 
-# Каналы YouTube. НЕ источники событий: скрипта на канале нет, в SOURCE_IDS их нет, и ingest
-# отвергнет событие с таким id. Запись нужна, чтобы у чисел, которые YouTube сообщает о канале
-# (store_daily, provider = 'youtube'), был id из общего пространства имён. `since` это день
-# создания канала: первый запуск берёт всю историю одним отчётом.
+# Marketing channels: where we publish that sends people to our products. NOT event sources: a
+# channel has no script, it is absent from SOURCE_IDS, and ingest rejects an event with its id.
+# What each entry is for:
+#   utm_source  the value EVERY link posted there carries (defaults to the id). One channel, one value.
+#   referrers   hosts an untagged click from there arrives with (t.co for X).
+#   products    the site and app ids it promotes; empty = a personal channel.
+#   sync        YouTube only: the daily job pulls its reports. Needs the channel's OAuth token in the
+#               Worker, which only Rust Starman has today.
+# The publishing tools keep their own config (youtube-publish channels.toml, harness/promo
+# channels.json) and refer to these ids; this list is the one the numbers are read against.
 channels:
   - id: rust-starman
+    platform: youtube
     name: Rust Starman
+    handle: "@salavatov"
     channel_id: UCnLgMfncEual0Z19MDlspCw
     url: https://www.youtube.com/@salavatov
     since: "2020-10-14"
+    sync: true
+    lang: ru
+    products: [life2film, rustman]
+  - id: yt-superduperstartup
+    platform: youtube
+    name: SuperDuperStartup
+    handle: "@superduperstartup"
+    channel_id: UCa4pN1q7uHlfPeqP9q9xQPw
+    url: https://www.youtube.com/@superduperstartup
+    since: "2025-04-19"
+    lang: ru
+    products: [superduperai, rustman]
+  - id: yt-superrustyai
+    platform: youtube
+    name: SuperRustyAI
+    handle: "@superrustyai"
+    channel_id: UCWOKU6C45JXFoiU2_t8clCg
+    url: https://www.youtube.com/@superrustyai
+    since: "2025-04-23"
+    lang: en
+    products: [superduperai, rustman]
+  - id: yt-superduperai
+    platform: youtube
+    name: SuperDuperAI
+    handle: "@superduperai"
+    channel_id: UCyDbmcmtLvEjR4vh9WBFJcg
+    url: https://www.youtube.com/@superduperai
+    since: "2023-04-30"
+    lang: en
+    products: [superduperai]
+  - id: yt-life2film
+    platform: youtube
+    name: Life2Film
+    handle: "@life2film"
+    channel_id: UCPMZ-9DVYDkWgCaOB05M3Ag
+    url: https://www.youtube.com/@life2film
+    lang: en
+    products: [life2film]
+  # The YouTube app drops the referrer; youtube.com and m.youtube.com cannot tell our channels
+  # apart, so they belong to no single channel. Every description link carries
+  # utm_source=youtube&utm_campaign=youtube-<video id> (yt_upload.py), and the video says which channel.
+  - id: tg-deeplearning
+    platform: telegram
+    name: Generative AI (@deeplearning_ru)
+    handle: "@deeplearning_ru"
+    url: https://t.me/deeplearning_ru
+    lang: ru
+    utm_source: tg_deeplearning
+    products: [superduperai]
+  - id: tg-life2film
+    platform: telegram
+    name: "@life2film (personal)"
+    handle: "@life2film"
+    url: https://t.me/life2film
+    lang: ru
+    utm_source: tg_life2film
+    products: [life2film, rustman]
+  - id: x-life2film
+    platform: x
+    name: X @life2film
+    handle: "@life2film"
+    url: https://x.com/life2film
+    lang: en
+    utm_source: x
+    referrers: [t.co, x.com]
+    products: [superduperai, life2film]
+  - id: linkedin-rustam
+    platform: linkedin
+    name: LinkedIn (Rustam)
+    handle: in/rustam-salavatov
+    url: https://www.linkedin.com/in/rustam-salavatov/
+    lang: en
+    utm_source: linkedin
+    referrers: [www.linkedin.com, linkedin.com, lnkd.in]
+    products: [superduperai]
+  - id: ig-life2film
+    platform: instagram
+    name: Instagram @life2film
+    handle: "@life2film"
+    url: https://instagram.com/life2film
+    lang: ru
+    utm_source: ig
+    referrers: [l.instagram.com, instagram.com, www.instagram.com]
+    products: [life2film]
+  - id: mailroom-life2film
+    platform: email
+    name: Life2Film newsletter (Mailroom)
+    url: https://life2film.com/
+    utm_source: email
+    products: [life2film]
 
 # Числовые размерности, которые можно СЧИТАТЬ, а не только прочитать глазами.
 #
