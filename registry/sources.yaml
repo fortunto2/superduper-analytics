@@ -280,7 +280,7 @@ channels:
     url: https://t.me/deeplearning_ru
     lang: ru
     utm_source: tg_deeplearning
-    products: [superduperai]
+    products: [superduperai, rustman]
   - id: tg-life2film
     platform: telegram
     name: "@life2film (personal)"
@@ -316,6 +316,21 @@ channels:
     utm_source: ig
     referrers: [l.instagram.com, instagram.com, www.instagram.com]
     products: [life2film]
+  # AI assistants we do not post to, but which cite our pages and send people: ChatGPT tags its own
+  # links utm_source=chatgpt.com, the others arrive by referrer. Tracked so the answer-engine share
+  # (llms.txt, markdown twins) has a number.
+  - id: ai-chatgpt
+    platform: ai
+    name: ChatGPT
+    url: https://chatgpt.com/
+    utm_source: chatgpt.com
+    referrers: [chatgpt.com, chat.openai.com]
+  - id: ai-perplexity
+    platform: ai
+    name: Perplexity
+    url: https://www.perplexity.ai/
+    utm_source: perplexity
+    referrers: [www.perplexity.ai, perplexity.ai]
   - id: mailroom-life2film
     platform: email
     name: Life2Film newsletter (Mailroom)

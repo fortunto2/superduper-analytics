@@ -111,7 +111,7 @@ const Channel = z.discriminatedUnion("platform", [
   }),
   z.object({
     ...ChannelBase,
-    platform: z.enum(["telegram", "x", "linkedin", "instagram", "facebook", "reddit", "email"]),
+    platform: z.enum(["telegram", "x", "linkedin", "instagram", "facebook", "reddit", "email", "ai"]),
   }),
 ]);
 

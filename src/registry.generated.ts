@@ -101,11 +101,13 @@ export const CHANNELS = [
 export const MARKETING_CHANNELS: readonly {
   id: string; platform: string; name: string; utmSource: string; referrers: readonly string[]; products: readonly string[];
 }[] = [
+  { id: "ai-chatgpt", platform: "ai", name: "ChatGPT", utmSource: "chatgpt.com", referrers: ["chat.openai.com","chatgpt.com"], products: [] },
+  { id: "ai-perplexity", platform: "ai", name: "Perplexity", utmSource: "perplexity", referrers: ["perplexity.ai","www.perplexity.ai"], products: [] },
   { id: "ig-life2film", platform: "instagram", name: "Instagram @life2film", utmSource: "ig", referrers: ["instagram.com","l.instagram.com","www.instagram.com"], products: ["life2film"] },
   { id: "linkedin-rustam", platform: "linkedin", name: "LinkedIn (Rustam)", utmSource: "linkedin", referrers: ["linkedin.com","lnkd.in","www.linkedin.com"], products: ["superduperai"] },
   { id: "mailroom-life2film", platform: "email", name: "Life2Film newsletter (Mailroom)", utmSource: "email", referrers: [], products: ["life2film"] },
   { id: "rust-starman", platform: "youtube", name: "Rust Starman", utmSource: "rust-starman", referrers: [], products: ["life2film","rustman"] },
-  { id: "tg-deeplearning", platform: "telegram", name: "Generative AI (@deeplearning_ru)", utmSource: "tg_deeplearning", referrers: [], products: ["superduperai"] },
+  { id: "tg-deeplearning", platform: "telegram", name: "Generative AI (@deeplearning_ru)", utmSource: "tg_deeplearning", referrers: [], products: ["rustman","superduperai"] },
   { id: "tg-life2film", platform: "telegram", name: "@life2film (personal)", utmSource: "tg_life2film", referrers: [], products: ["life2film","rustman"] },
   { id: "x-life2film", platform: "x", name: "X @life2film", utmSource: "x", referrers: ["t.co","x.com"], products: ["life2film","superduperai"] },
   { id: "yt-life2film", platform: "youtube", name: "Life2Film", utmSource: "yt-life2film", referrers: [], products: ["life2film"] },
