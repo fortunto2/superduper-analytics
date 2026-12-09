@@ -67,8 +67,13 @@ stores: ## run the daily store-report job now, against production
 # Тесты ПЕРЕД деплоем, а не рядом с ним. 2026-08-04 правка вырезала маршрут /sda.js вместе с
 # соседним блоком, тесты это ловили — но их прогнали через пять часов и шесть деплоев, и всё
 # это время снипет отдавал 404 на всех сайтах. Цель, которую можно не запустить, не защищает.
-deploy: gen test ## deploy the Worker
+deploy: gen test ## deploy the Worker (and refresh the channel copy in D1)
 	pnpm wrangler deploy
+	$(MAKE) channels
+
+channels: ## copy registry channels into D1 (table channels; the YAML stays the truth)
+	pnpm -s tsx cli/main.ts channels-sql > /tmp/sda-channels.sql
+	pnpm wrangler d1 execute superduper-stores --remote --file /tmp/sda-channels.sql
 
 tail: ## stream production logs
 	pnpm wrangler tail --format=pretty

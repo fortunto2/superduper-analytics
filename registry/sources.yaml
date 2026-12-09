@@ -289,6 +289,22 @@ channels:
     lang: ru
     utm_source: tg_life2film
     products: [life2film, rustman]
+  - id: tg-superduperai
+    platform: telegram
+    name: SuperDuperAi (Telegram)
+    handle: "@SuperDuperAi"
+    url: https://t.me/SuperDuperAi
+    lang: en
+    utm_source: tg_superduperai
+    products: [superduperai]
+  - id: tg-miralinka
+    platform: telegram
+    name: Алина в Турции (@miralinka_life)
+    handle: "@miralinka_life"
+    url: https://t.me/miralinka_life
+    lang: ru
+    utm_source: tg_miralinka
+    products: [miralinka]
   - id: x-life2film
     platform: x
     name: X @life2film

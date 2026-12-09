@@ -22,7 +22,7 @@ import { MAX_EVENTS_PER_REQUEST } from "../src/schema";
 import { utcDay } from "../src/days";
 import { truthFindings, truthInput, truthQueries, truthSummary } from "../src/truth";
 import { fetchAgents, renderAgents } from "./agents";
-import { checkRegistry, readRegistry, renderGenerated, sourceIdsOf } from "./registry";
+import { checkRegistry, readRegistry, renderChannelsSql, renderGenerated, sourceIdsOf } from "./registry";
 
 const DEFAULT_REGISTRY = "registry/sources.yaml";
 const DEFAULT_GENERATED = "src/registry.generated.ts";
@@ -232,6 +232,9 @@ try {
       break;
     case "truth":
       truth();
+      break;
+    case "channels-sql":
+      process.stdout.write(renderChannelsSql(readRegistry("registry/sources.yaml")));
       break;
     case "sync":
       fail(

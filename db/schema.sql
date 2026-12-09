@@ -223,3 +223,17 @@ CREATE TABLE IF NOT EXISTS error_hourly (
   count       INTEGER NOT NULL,
   PRIMARY KEY (hour, source, fingerprint, ua_kind)
 ) WITHOUT ROWID;
+
+-- Marketing channels, a copy of registry/sources.yaml `channels:` (the truth is the YAML; `make channels`
+-- replaces this table whole). Here so the store reports and the dashboard can join on a channel.
+CREATE TABLE IF NOT EXISTS channels (
+  id TEXT PRIMARY KEY,
+  platform TEXT NOT NULL,
+  name TEXT NOT NULL,
+  handle TEXT,
+  url TEXT NOT NULL,
+  utm_source TEXT NOT NULL UNIQUE,
+  referrers TEXT NOT NULL,   -- comma-separated hosts
+  products TEXT NOT NULL,    -- comma-separated site/app ids
+  lang TEXT
+);

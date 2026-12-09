@@ -109,6 +109,8 @@ export const MARKETING_CHANNELS: readonly {
   { id: "rust-starman", platform: "youtube", name: "Rust Starman", utmSource: "rust-starman", referrers: [], products: ["life2film","rustman"] },
   { id: "tg-deeplearning", platform: "telegram", name: "Generative AI (@deeplearning_ru)", utmSource: "tg_deeplearning", referrers: [], products: ["rustman","superduperai"] },
   { id: "tg-life2film", platform: "telegram", name: "@life2film (personal)", utmSource: "tg_life2film", referrers: [], products: ["life2film","rustman"] },
+  { id: "tg-miralinka", platform: "telegram", name: "Алина в Турции (@miralinka_life)", utmSource: "tg_miralinka", referrers: [], products: ["miralinka"] },
+  { id: "tg-superduperai", platform: "telegram", name: "SuperDuperAi (Telegram)", utmSource: "tg_superduperai", referrers: [], products: ["superduperai"] },
   { id: "x-life2film", platform: "x", name: "X @life2film", utmSource: "x", referrers: ["t.co","x.com"], products: ["life2film","superduperai"] },
   { id: "yt-life2film", platform: "youtube", name: "Life2Film", utmSource: "yt-life2film", referrers: [], products: ["life2film"] },
   { id: "yt-superduperai", platform: "youtube", name: "SuperDuperAI", utmSource: "yt-superduperai", referrers: [], products: ["superduperai"] },

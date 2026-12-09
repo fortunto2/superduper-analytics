@@ -1,6 +1,6 @@
 // The marketing channel list: one utm_source and one referrer host per channel, products that exist.
 import { describe, expect, it } from "vitest";
-import { RegistryFile, checkRegistry, channelsOf, marketingOf } from "../cli/registry";
+import { RegistryFile, checkRegistry, channelsOf, marketingOf, renderChannelsSql } from "../cli/registry";
 import { MARKETING_CHANNELS } from "../src/registry.generated";
 
 const base = {
@@ -37,5 +37,11 @@ describe("marketing channels", () => {
   it("the real registry gives every channel a distinct utm_source", () => {
     const seen = MARKETING_CHANNELS.map((c) => c.utmSource);
     expect(new Set(seen).size).toBe(seen.length);
+  });
+
+  it("renders the D1 copy whole, quoting names safely", () => {
+    const sql = renderChannelsSql(reg([{ id: "tg-a", platform: "telegram", url: "https://t.me/a", name: "Rustam's", products: ["a-site"] }]));
+    expect(sql.startsWith("DELETE FROM channels;")).toBe(true);
+    expect(sql).toContain("('tg-a', 'telegram', 'Rustam''s', NULL, 'https://t.me/a', 'tg-a', '', 'a-site', NULL)");
   });
 });

@@ -318,6 +318,25 @@ export function marketingOf(
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
+/**
+ * The channel list as SQL for D1 (`channels` table), so the stores and the dashboard can join on it.
+ * The table is replaced whole: the registry is the truth, D1 a copy that `make channels` refreshes.
+ */
+export function renderChannelsSql(registry: RegistryFile): string {
+  const q = (v: string | undefined) => (v === undefined ? "NULL" : `'${v.replaceAll("'", "''")}'`);
+  const rows = registry.channels.map((c) =>
+    `(${q(c.id)}, ${q(c.platform)}, ${q(c.name ?? c.handle ?? c.id)}, ${q(c.handle)}, ${q(c.url)}, ` +
+    `${q(c.utm_source ?? c.id)}, ${q(c.referrers.join(","))}, ${q(c.products.join(","))}, ${q(c.lang)})`,
+  );
+  return [
+    "DELETE FROM channels;",
+    ...(rows.length
+      ? [`INSERT INTO channels (id, platform, name, handle, url, utm_source, referrers, products, lang) VALUES\n${rows.join(",\n")};`]
+      : []),
+    "",
+  ].join("\n");
+}
+
 /** The exact contents of src/registry.generated.ts. Compared byte-for-byte by `check`. */
 export function renderGenerated(registry: RegistryFile): string {
   const ids = sourceIdsOf(registry)
