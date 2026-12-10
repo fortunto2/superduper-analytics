@@ -13,6 +13,7 @@ const clean: TruthInput = {
     { source: "life2film", provider: "ga4", views: 640 },
   ],
   people: [...Array(14).keys()].map((i) => ({ source: "rustman", day: `2026-10-${String(15 + i).padStart(2, "0")}`, people: 20 })),
+  sales: [{ source: "life2film", last: "2026-11-03" }],
 };
 
 const rules = (input: TruthInput) => truthFindings(input).map((f) => f.rule);
@@ -73,6 +74,18 @@ describe("does the data lie", () => {
     expect(rules(other)).toEqual(["sync-stuck"]);
   });
 
+  it("does not call a quiet app stuck: no sale since its last report (Caretta Friends, 10 Dec 2026)", () => {
+    const stuck = { provider: "appstore-downloads", source: "carettafriends", through: "2026-10-20", ran: "2026-11-04", note: "" };
+    const quiet = { ...clean, syncs: [...clean.syncs, stuck], sales: [...clean.sales, { source: "carettafriends", last: "2026-10-18" }] };
+    expect(rules(quiet)).toEqual([]);
+    // A sale after the last report is a download the report should have carried.
+    const sold = { ...quiet, sales: [...clean.sales, { source: "carettafriends", last: "2026-10-25" }] };
+    expect(rules(sold)).toEqual(["sync-stuck"]);
+    // A sales feed that is itself behind witnesses nothing.
+    const stale = { ...quiet, sales: [{ source: "life2film", last: "2026-10-20" }, { source: "carettafriends", last: "2026-10-18" }] };
+    expect(rules(stale)).toEqual(["sync-stuck"]);
+  });
+
   it("flags our counter and GA4 apart by more than a factor of two, and only then", () => {
     const at = (own: number, ga4: number) => rules({
       ...clean,
@@ -106,8 +119,8 @@ describe("does the data lie", () => {
 describe("what make truth asks D1", () => {
   const sql = truthQueries("2026-11-04");
 
-  it("asks four questions, each over the window its rule needs", () => {
-    expect(sql).toHaveLength(4);
+  it("asks five questions, each over the window its rule needs", () => {
+    expect(sql).toHaveLength(5);
     // Fourteen settled days of search, ending where Google's three-day lag ends.
     expect(sql[0]).toContain("BETWEEN '2026-10-19' AND '2026-11-01'");
     expect(sql[1]).toContain("FROM store_sync");
@@ -126,12 +139,12 @@ describe("what make truth asks D1", () => {
       { source: "life2film", provider: "own", views: 600 },
       { source: "dropped-ga", provider: "ga4", views: 92 },
     ];
-    const input = truthInput("2026-11-04", [[], [], pages, []], new Set(["life2film"]));
+    const input = truthInput("2026-11-04", [[], [], pages, [], []], new Set(["life2film"]));
     expect(input.pages).toEqual([pages[0]]);
     expect(input.today).toBe("2026-11-04");
   });
 
   it("refuses a short answer rather than reading the wrong set as the right one", () => {
-    expect(() => truthInput("2026-11-04", [[], []], new Set())).toThrow(/expected 4 result sets/);
+    expect(() => truthInput("2026-11-04", [[], []], new Set())).toThrow(/expected 5 result sets/);
   });
 });

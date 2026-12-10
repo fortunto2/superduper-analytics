@@ -20,12 +20,14 @@ export type TruthInput = {
   pages: { source: string; provider: string; views: number }[];
   /** Web people per site per day over the spike window. */
   people: { source: string; day: string; people: number }[];
+  /** Last day with App Store sales units per app (the account-level vendor report). */
+  sales: { source: string; last: string }[];
 };
 
 export type Finding = { rule: string; subject: string; detail: string };
 
 /**
- * The four reads behind a TruthInput, in the order `truthInput` expects their results.
+ * The five reads behind a TruthInput, in the order `truthInput` expects their results.
  *
  * Here rather than in the CLI because each window belongs to a rule below: the copy rule wants
  * a fortnight of settled search data, the counter rule a week where both counters have
@@ -45,6 +47,7 @@ export function truthQueries(today: string): string[] {
        WHERE day BETWEEN '${day(9)}' AND '${day(3)}' GROUP BY source, provider`,
     `SELECT source, day, value AS people FROM own_daily
        WHERE platform = 'web' AND metric = 'people' AND day BETWEEN '${day(17)}' AND '${day(1)}'`,
+    `SELECT source, MAX(day) AS last FROM store_daily WHERE provider = 'appstore' AND value > 0 GROUP BY source`,
   ];
 }
 
@@ -56,13 +59,14 @@ export function truthQueries(today: string): string[] {
  * blind (superduperai, 7 Nov 2026: own 262 vs ga4 92, all of the 92 from before the switch).
  */
 export function truthInput(today: string, results: unknown[][], withGa: ReadonlySet<string>): TruthInput {
-  if (results.length !== 4) throw new Error(`truth: expected 4 result sets from D1, got ${results.length}`);
+  if (results.length !== 5) throw new Error(`truth: expected 5 result sets from D1, got ${results.length}`);
   return {
     today,
     search: results[0] as TruthInput["search"],
     syncs: results[1] as TruthInput["syncs"],
     pages: (results[2] as TruthInput["pages"]).filter((p) => withGa.has(p.source)),
     people: results[3] as TruthInput["people"],
+    sales: results[4] as TruthInput["sales"],
   };
 }
 
@@ -131,6 +135,13 @@ export function truthFindings(input: TruthInput): Finding[] {
   // Installation and Deletion has no instance after 8 Oct at ~1 install a day, Downloads has
   // one every day). Calling that stuck would make the check red every day, and a sensor that
   // always fires is ignored. A pass that breaks on its own leaves an error note: sync-error.
+  //
+  // Or the app sold nothing since: Apple publishes no App Analytics instance for a day with no
+  // downloads (Caretta Friends, CurrencyPal, 10 Dec 2026: last sale 26 and 17 Nov, reports
+  // through 28 and 29 Nov). The vendor sales report is the witness: it is account-level, so
+  // when it is current and shows no unit for the app after `through`, there was nothing to report.
+  const lastSale = new Map(input.sales.map((s) => [s.source, s.last]));
+  const salesCurrent = input.sales.some((s) => daysApart(s.last, input.today) <= STUCK_DAYS);
   const family = (provider: string) => provider.split("-")[0];
   const reached = new Set(
     recent.filter((s) => daysApart(s.through, input.today) <= STUCK_DAYS).map((s) => `${family(s.provider)} ${s.source}`),
@@ -139,6 +150,8 @@ export function truthFindings(input: TruthInput): Finding[] {
     const behind = daysApart(s.through, input.today);
     if (behind <= STUCK_DAYS) continue;
     if (reached.has(`${family(s.provider)} ${s.source}`)) continue;
+    const sold = lastSale.get(s.source);
+    if (family(s.provider) === "appstore" && salesCurrent && sold !== undefined && sold <= s.through) continue;
     out.push({
       rule: "sync-stuck",
       subject: `${s.provider} ${s.source}`,
