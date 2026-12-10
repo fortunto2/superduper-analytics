@@ -107,7 +107,21 @@ export function cleanPath(path: string | undefined): string | undefined {
   if (path === undefined) return undefined;
   const cut = path.search(/[?#]/);
   const stripped = cut === -1 ? path : path.slice(0, cut);
-  return stripped === "" ? undefined : stripped;
+  return stripped === "" ? undefined : (savedCopyPath(stripped) ?? stripped);
+}
+
+/**
+ * A tool page saved to disk ("Save page as") still runs our inline snippet from file://, and the
+ * browser reports its local path: `/C:/Users/<name>/Downloads/tool.html`, `/Users/<name>/...`.
+ * That use is worth seeing (Rustam, 2026-12-11: like a PWA install), the folder and the account
+ * name are not. Kept as `saved-copy:/<file name>`.
+ */
+const LOCAL_FILE_PATH = /^\/(?:[A-Za-z]:\/|Users\/|home\/)/;
+export const SAVED_COPY_PREFIX = "saved-copy:/";
+
+export function savedCopyPath(path: string): string | undefined {
+  if (!LOCAL_FILE_PATH.test(path)) return undefined;
+  return SAVED_COPY_PREFIX + (path.split("/").pop() ?? "");
 }
 
 /** Referrers are kept as a host only: enough to attribute, too little to leak. */
@@ -292,6 +306,10 @@ export function ingest(body: unknown, edge: EdgeContext): IngestResult {
     if (!isKnownSource(event.source)) {
       return { ok: false, status: 403, body: { error: "unknown_source", source: event.source } };
     }
+
+    // A saved copy cannot load its scripts from file://, so every visit there is a burst of
+    // resource errors that say nothing about the site: the use is counted, its errors are not.
+    if (event.error && cleanPath(event.path)?.startsWith(SAVED_COPY_PREFIX)) continue;
 
     const props_json = canonicalJson(event.props);
     const metrics_json = canonicalJson(event.metrics);

@@ -166,6 +166,35 @@ describe("strip before storing", () => {
     );
   });
 
+  it.each([
+    ["/C:/Users/User/Downloads/Fade%20In.html", "saved-copy:/Fade%20In.html"],
+    ["/Users/anna/Desktop/tool.html?x=1", "saved-copy:/tool.html"],
+    ["/home/bob/tool.html", "saved-copy:/tool.html"],
+    ["/tools/users/", "/tools/users/"],
+  ])("keeps a page saved to disk as its file name only: %s", (input, expected) => {
+    expect(accepted(ingest({ events: [pageView({ path: input })] }, edge()))[0]?.path).toBe(expected);
+  });
+
+  it("counts a saved copy's use but not its errors", () => {
+    const path = "/C:/Users/User/Downloads/tool.html";
+    const events = accepted(
+      ingest(
+        {
+          events: [
+            pageView({ name: "tool_run", path }),
+            pageView({ name: "js_error", path, error: { kind: "resource", message: "script failed to load: x.js" } }),
+            pageView({ name: "js_error", path: "/tools/x/", error: { kind: "resource", message: "img failed to load: y.png" } }),
+          ],
+        },
+        edge(),
+      ),
+    );
+    expect(events.map((e) => [e.name, e.path])).toEqual([
+      ["tool_run", "saved-copy:/tool.html"],
+      ["js_error", "/tools/x/"],
+    ]);
+  });
+
   it("drops a path that is nothing but a query string", () => {
     expect(accepted(ingest({ events: [pageView({ path: "?a=1" })] }, edge()))[0]?.path).toBeUndefined();
   });
