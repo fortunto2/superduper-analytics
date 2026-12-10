@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceClass, ingest, type EdgeContext } from "../src/ingest";
+import { deviceClass, ingest, osFamily, type EdgeContext } from "../src/ingest";
 import { MAX_EVENTS_PER_REQUEST, MAX_FREEFORM_BYTES } from "../src/schema";
 
 const NOW = Date.parse("2026-06-15T12:00:00.000Z");
@@ -445,5 +445,26 @@ describe("deviceClass", () => {
     const win = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
     expect([iphone, pixel, tab, ipad, mac, win].map(deviceClass)).toEqual(["phone", "phone", "tablet", "tablet", "desktop", "desktop"]);
     expect(deviceClass(undefined)).toBeUndefined();
+  });
+});
+
+describe("osFamily", () => {
+  it.each([
+    ["Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", "windows"],
+    [SAFARI, "macos"],
+    ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148", "ios"],
+    ["Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36", "android"],
+    ["Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", "chromeos"],
+    ["Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36", "linux"],
+    [undefined, undefined],
+  ])("%s -> %s", (ua, expected) => {
+    expect(osFamily(ua)).toBe(expected);
+  });
+
+  it("is written for web only", () => {
+    const [web] = accepted(ingest({ events: [pageView()] }, edge()));
+    const [app] = accepted(ingest({ events: [pageView({ platform: "ios", anon: "6f1c2b9e-1d2a-4c3b-9e8f-7a6b5c4d3e2f" })] }, edge()));
+    expect(web?.os).toBe("macos");
+    expect(app?.os).toBeUndefined();
   });
 });

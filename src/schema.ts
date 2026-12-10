@@ -186,6 +186,9 @@ export const BLOB_SLOTS = [
   "fingerprint", // 18  какая именно ошибка у js_error / server_error, считается на краю. Дописано
   // 2026-12-06: «скольких людей задела эта ошибка» — это DISTINCT anon по отпечатку, а JSON
   // в AE не разбирается. Пусто у всех остальных событий.
+  "os", // 19  windows / macos / ios / android / linux / chromeos, web only, из user-agent на краю.
+  // Дописано 2026-12-11: «phone/desktop» не отвечает, у кого Windows (сохранённая на диск
+  // страница тула пришла с Windows), а это вопрос и для карточки приложения.
 ] as const;
 
 /**
@@ -291,6 +294,9 @@ export type EnrichedEvent = {
    * сайта произвольно, а из `data-sda-placement`, который ставит наш же обработчик кликов.
    */
   placement?: string;
+
+  /** Семейство ОС из user-agent, только web. Слот 19. */
+  os?: "windows" | "macos" | "ios" | "android" | "linux" | "chromeos";
 
   /** Отпечаток ошибки, только у событий с `error`. Слот 18. */
   fingerprint?: string;

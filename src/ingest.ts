@@ -166,6 +166,18 @@ export function deviceClass(userAgent: string | undefined): EnrichedEvent["devic
   return "desktop";
 }
 
+/** OS family from the user-agent. Order matters: iPadOS and Android UAs also say "Mac" / "Linux". */
+export function osFamily(userAgent: string | undefined): EnrichedEvent["os"] {
+  if (!userAgent) return undefined;
+  if (/iPhone|iPad|iPod/i.test(userAgent)) return "ios";
+  if (/Android/i.test(userAgent)) return "android";
+  if (/CrOS/i.test(userAgent)) return "chromeos";
+  if (/Windows/i.test(userAgent)) return "windows";
+  if (/Macintosh|Mac OS X/i.test(userAgent)) return "macos";
+  if (/Linux|X11/i.test(userAgent)) return "linux";
+  return undefined;
+}
+
 /**
  * Строки, которые выглядят как идентификатор, но им не являются.
  *
@@ -270,6 +282,7 @@ function enrich(
     ua_kind: classify(event, edge),
     asn: event.platform === "web" && edge.asn !== undefined ? String(edge.asn) : undefined,
     device: event.platform === "web" ? deviceClass(edge.userAgent) : undefined,
+    os: event.platform === "web" ? osFamily(edge.userAgent) : undefined,
     ts: stampTime(event.ts, edge.now),
     props_json,
     metrics_json,

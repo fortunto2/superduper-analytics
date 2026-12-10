@@ -36,6 +36,7 @@ const full: EnrichedEvent = {
   asn: "7922",
   device: "phone",
   fingerprint: "0a1b2c3d4e5f60",
+  os: "ios",
 };
 
 describe("positions", () => {
@@ -61,6 +62,7 @@ describe("positions", () => {
       "7922", // blob16 asn
       "phone", // blob17 device
       "0a1b2c3d4e5f60", // blob18 fingerprint
+      "ios", // blob19 os
     ]);
   });
 
