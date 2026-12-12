@@ -178,19 +178,21 @@ function parseDaily(
   classify: Classify,
   /** Column whose value becomes `campaign`; rows where it is empty are skipped. Absent: campaign ''. */
   campaignColumn?: string,
+  /** Column summed as the row's value: "Counts" in the downloads reports, "Proceeds in USD" in purchases. */
+  valueColumn = "Counts",
 ): { rows: StoreRow[]; skipped: number } {
   const lines = tsv.split("\n").filter((l) => l.trim() !== "");
   const header = lines.shift();
   if (header === undefined) return { rows: [], skipped: 0 };
 
   const columns = header.split("\t").map((c) => c.trim());
-  const missing = ["Date", "Counts", ...required].filter((c) => !columns.includes(c));
+  const missing = ["Date", valueColumn, ...required].filter((c) => !columns.includes(c));
   if (missing.length > 0) {
     throw new Error(`unexpected columns in ${report}: no ${missing.join(", ")} in ${columns.slice(0, 6).join(", ")}`);
   }
   const iDay = columns.indexOf("Date");
   const iTerritory = columns.indexOf("Territory");
-  const iCounts = columns.indexOf("Counts");
+  const iCounts = columns.indexOf(valueColumn);
 
   const totals = new Map<string, StoreRow>();
   let skipped = 0;
@@ -301,4 +303,18 @@ export function parseDownloadsByCampaign(tsv: string, source: string): { rows: S
         return undefined;
     }
   }, "Campaign");
+}
+
+/** Commerce report: what each purchase paid, per app, without the vendor number the Sales job waits for. */
+export const PURCHASES_REPORT = "App Store Purchases Standard";
+
+/**
+ * Purchases → `proceeds_usd` per day and country: Apple's "Proceeds in USD" (after its cut), in-app
+ * purchases and subscription renewals alike. The same column Life2Film's own loop has read since
+ * Nov 2026 (scripts/asc_commerce.py), now for every app. A free trial is a row with 0.00 and adds
+ * nothing. Should the vendor-wide Sales job ever run too, it writes the same key and the UPSERT keeps
+ * one value, so the two cannot add up twice.
+ */
+export function parsePurchases(tsv: string, source: string): { rows: StoreRow[]; skipped: number } {
+  return parseDaily(tsv, source, PURCHASES_REPORT, [], () => METRICS.proceeds_usd, undefined, "Proceeds in USD");
 }

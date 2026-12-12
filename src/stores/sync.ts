@@ -15,6 +15,8 @@ import {
   listInstances,
   parseDownloads,
   parseDownloadsByCampaign,
+  parsePurchases,
+  PURCHASES_REPORT,
   DOWNLOADS_DETAILED_REPORT,
   parseInstallDeletion,
   segmentUrls,
@@ -156,6 +158,7 @@ const PASSES: readonly ReportPass[] = [
   { provider: "appstore-downloads", report: DOWNLOADS_REPORT, parse: parseDownloads },
   { provider: "appstore-analytics", report: INSTALL_DELETION_REPORT, parse: parseInstallDeletion },
   { provider: "appstore-campaigns", report: DOWNLOADS_DETAILED_REPORT, parse: parseDownloadsByCampaign },
+  { provider: "appstore-purchases", report: PURCHASES_REPORT, parse: parsePurchases },
 ];
 
 /**

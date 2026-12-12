@@ -68,7 +68,7 @@ life2film 1.14 показала 151 «установку» при 74 первы�
 
 | Метрика | Источник | Статус |
 |---|---|---|
-| Gross / Net Revenue | ASC Sales `Developer Proceeds`: в долларах только доллары, остальные валюты отдельными метриками (`proceeds_eur`), курса в отчёте нет | **не идёт**: джоб Sales ждёт секрет `ASC_VENDOR_NUMBER`, в D1 денег нет ни одной строки |
+| Gross / Net Revenue | App Analytics `App Store Purchases Standard`, колонка `Proceeds in USD` (после комиссии Apple), по приложению, без vendor number → `proceeds_usd` | **идёт** с 13.12.2026 (проход `appstore-purchases`); джоб Sales по-прежнему ждёт `ASC_VENDOR_NUMBER` и при запуске пишет тот же ключ, UPSERT не сложит дважды |
 | MRR, ARR | ASC `SUBSCRIPTION` report | ждёт роли ключа |
 | Trial Starts, New Subscribers, Renewals, Refunds | ASC `SUBSCRIPTION_EVENT` report | ждёт роли ключа |
 | LTV, Churn Rate | вычисляемые | после подписок |

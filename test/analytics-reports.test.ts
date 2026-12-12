@@ -8,7 +8,7 @@
  * переустанавливают.
  */
 import { describe, expect, it } from "vitest";
-import { appleError, parseDownloads, parseDownloadsByCampaign, parseInstallDeletion } from "../src/stores/analytics-reports";
+import { appleError, parseDownloads, parseDownloadsByCampaign, parseInstallDeletion, parsePurchases } from "../src/stores/analytics-reports";
 
 const HEADER =
   "Date\tApp Name\tApp Apple Identifier\tEvent\tDownload Type\tApp Version\tDevice\t" +
@@ -201,5 +201,28 @@ describe("parseDownloadsByCampaign", () => {
       ["campaign_installs", "site-hero", "US", 5],
       ["campaign_installs", "tool-video-splitter-qr", "RU", 1],
     ]);
+  });
+});
+
+describe("parsePurchases", () => {
+  // Header copied from a live App Store Purchases Standard file (Life2Film, Nov 2026).
+  const H = ["Date", "App Name", "App Apple Identifier", "Purchase Type", "Content Name", "Territory", "Purchases",
+    "Proceeds in USD", "Sales in USD", "Paying Users"].join("\t");
+  const p = (day: string, territory: string, proceeds: string) =>
+    [day, "Life2Film", "6761656888", "In-app purchase", "Pro Monthly", territory, "1", proceeds, "9.99", "1"].join("\t");
+
+  it("sums proceeds in USD per day and country, a free trial adding nothing", () => {
+    const { rows, skipped } = parsePurchases([H, p("2026-12-01", "US", "6.99"), p("2026-12-01", "US", "6.99"),
+      p("2026-12-01", "BR", "0.00"), p("2026-12-02", "DE", "5.60")].join("\n"), "life2film");
+    expect(skipped).toBe(0);
+    expect(rows.map((r) => [r.day, r.metric, r.country, Math.round(r.value * 100) / 100])).toEqual([
+      ["2026-12-01", "proceeds_usd", "US", 13.98],
+      ["2026-12-01", "proceeds_usd", "BR", 0],
+      ["2026-12-02", "proceeds_usd", "DE", 5.6],
+    ]);
+  });
+
+  it("refuses a file without the proceeds column instead of reading Counts", () => {
+    expect(() => parsePurchases("Date\tTerritory\tCounts\n2026-12-01\tUS\t3", "life2film")).toThrow(/Proceeds in USD/);
   });
 });
