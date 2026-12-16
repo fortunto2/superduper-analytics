@@ -32,6 +32,7 @@ import { fetchConversion } from "./conversion";
 import { SNIPPET, SNIPPET_CACHE_SECONDS, SNIPPET_VERSION } from "./snippet";
 import { rollupDay, rollupPages } from "./rollup";
 import { syncSearchConsole } from "./search/sync";
+import { AGENT_CRON, syncAgentDay } from "./agent-day";
 import { GA_CRON, syncGoogleAnalytics } from "./ga/sync";
 import { readCampaigns, readTotals } from "./stores/db";
 import { storeWindow } from "./stores/schema";
@@ -692,6 +693,10 @@ export default {
     // GA4 живёт в своём срабатывании: у него свои пятьдесят подзапросов, а не остаток от чужих.
     // Сравнение с расписанием, а не «если не первое»: незнакомый крон лучше не выполнит ничего,
     // чем выполнит не то.
+    if (event.cron === AGENT_CRON) {
+      ctx.waitUntil(job("agent sync", syncAgentDay(env, event.scheduledTime)));
+      return;
+    }
     if (event.cron === GA_CRON) {
       ctx.waitUntil(job("ga sync", syncGoogleAnalytics(env, now)));
       return;

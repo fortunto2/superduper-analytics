@@ -55,7 +55,7 @@
   // Search Console. Своё срабатывание даёт GA собственные пятьдесят.
   // Третий запуск, 05:40, — YouTube: свои подзапросы, а не остаток от соседей, как у GA4.
   "triggers": {
-    "crons": ["0 5 * * *", "20 5 * * *", "40 5 * * *"]
+    "crons": ["0 5 * * *", "20 5 * * *", "40 5 * * *", "0 6 * * *"]
   },
 
   // The binding cannot tell you the dataset name at runtime, and the SQL API needs it as a
