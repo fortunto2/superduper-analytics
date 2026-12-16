@@ -86,6 +86,7 @@ export const APPS = [
   { id: "pocketmap", platform: "ios", storeId: "6829529271", site: "pocketmap" },
   { id: "receiptbrain", platform: "ios", storeId: "6759008528", site: null },
   { id: "specbridge", platform: "ios", storeId: "", site: null },
+  { id: "starlapse", platform: "android", storeId: "", site: null },
   { id: "starlapse", platform: "ios", storeId: "6801191027", site: null },
   { id: "superfinans", platform: "ios", storeId: "6759007613", site: null },
   { id: "supervox", platform: "macos", storeId: "", site: null },

@@ -173,12 +173,14 @@ apps:
     platform: ios
     bundle_id: co.superduperai.KissMyTask
     app_id: "6758514439"
-  # Starlapse: long-exposure astrophotography. No site of its own; the App Store listing is
-  # the landing. Added 6 October 2026 with 1.0.3, the first build that counts launches.
+  # Starlapse shares the app source across both stores. Web uses starlapse-site.
   - id: starlapse
     platform: ios
     bundle_id: co.superduperai.starlapse
     app_id: "6801191027"
+  - id: starlapse
+    platform: android
+    bundle_id: co.superduperai.starlapse
   # Crew Air: the smoke + heat shift plan for outdoor crews under Cal/OSHA §5141.1 and §3395
   # (Stanford Cleantech hackathon, 24 October 2026). Its pages live under airsignal.app/crew,
   # but it is its own product with its own funnel, so its own id; no `site`, because the web
