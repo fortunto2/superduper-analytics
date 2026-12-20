@@ -16,3 +16,6 @@ worker-configuration.d.ts
 
 # Playwright MCP scratch output — screenshots and snapshots from verifying the dashboard.
 .playwright-mcp/
+
+# Session scratch (worktrees, reports). The five files already tracked there are history.
+_work/

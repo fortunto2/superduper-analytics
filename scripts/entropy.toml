@@ -1,0 +1,38 @@
+# The structure sensor's data (scripts/entropy.py, solo-factory's, kept as the same bytes). First match wins.
+# `who` reads it, `whose` it is: engine (the Worker), tool, docs, data. The module map is CLAUDE.md "Structure".
+extends = "entropy-base.toml"   # the shared base (solo-factory templates/entropy-base.toml); only this repository's own rules below
+
+place = [
+  { glob = ".dev.vars.example", who = "wrangler types (key names for Env), a person setting up", whose = "tool" },
+  { glob = ".prettierrc", who = "prettier (make format; not installed, CLAUDE.md)", whose = "tool" },
+  { glob = "Makefile", who = "a person or an agent: every command (make help)", whose = "tool" },
+  { glob = "package.json", who = "pnpm", whose = "tool" },
+  { glob = "pnpm-lock.yaml", who = "pnpm", whose = "tool" },
+  { glob = "tsconfig.json", who = "tsc (make typecheck)", whose = "tool" },
+  { glob = "vitest.config.ts", who = "vitest in the Workers pool (make test)", whose = "tool" },
+  { glob = "wrangler.jsonc", who = "wrangler, make gen (bindings, crons)", whose = "tool" },
+  { glob = ".claude/skills/*/SKILL.md", who = "Claude Code in this repository (the dev workflow skill)", whose = "docs" },
+
+  { glob = "src/*.generated.ts", who = "the Worker; written by make gen from the registry and ai.robots.txt", whose = "engine" },
+  { glob = "src/**", who = "the Worker: ingest, sinks, stores, read API, dashboard, MCP (CLAUDE.md Structure)", whose = "engine" },
+  { glob = "registry/sources.yaml", who = "make gen, make sync: every site and app (adding one is one commit)", whose = "data" },
+  { glob = "db/schema.sql", who = "make db; the D1 tests apply it (test/raw.d.ts)", whose = "engine" },
+  { glob = "db/corrections/*", who = "a person correcting production data by hand (dated SQL and the rows it fixed)", whose = "data" },
+  { glob = "cli/fixtures/*", who = "make integration (replay, no network)", whose = "engine" },
+  { glob = "cli/*", who = "make gen, check, replay, the snippet budget (Makefile)", whose = "tool" },
+  { glob = "test/__snapshots__/*.snap", who = "vitest snapshots", whose = "engine" },
+  { glob = "test/*", who = "vitest (make test)", whose = "engine" },
+  { glob = "docs/plan/**", who = "solo:build: plan tracks", whose = "docs" },
+  { glob = "docs/*.md", who = "people and agents (CLAUDE.md names the PRD, ARCHITECTURE, roadmap, install)", whose = "docs" },
+  { glob = "home.png", who = "nobody names it: a dashboard screenshot left at the root (candidate: README or delete)", whose = "docs" },
+  # session scratch that was committed (the error-tracking rollout, a refactor report): history, not part of the product
+  { glob = "_work/*", who = "past sessions' reports, read by nobody now (candidate: archive or delete)", whose = "docs" },
+]
+folder = []
+listed = []
+crowded = [{ dir = "test", allowed = 36 }]
+owned = []
+
+[repo]
+maps = ["CLAUDE.md"]   # the module map: a path it names has to be there
+
