@@ -237,3 +237,13 @@ CREATE TABLE IF NOT EXISTS channels (
   products TEXT NOT NULL,    -- comma-separated site/app ids
   lang TEXT
 );
+
+-- One 24-hour Cloudflare snapshot per registered zone, ending at 06:00 UTC.
+-- Agent names come from the leading 60 user-agent groups, so the named count is a floor.
+CREATE TABLE IF NOT EXISTS agent_daily (
+  window_end TEXT NOT NULL,
+  zone TEXT NOT NULL,
+  assistant_requests INTEGER NOT NULL,
+  chatgpt_user_observed INTEGER NOT NULL,
+  PRIMARY KEY (window_end, zone)
+);
