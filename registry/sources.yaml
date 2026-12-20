@@ -215,6 +215,21 @@ apps:
   - id: supervox
     platform: macos
     bundle_id: co.superduperai.supervox
+  # SuperDuper DSP (audio plugins, repo superduper-dsp), registered 2026-12-20. The plugins never
+  # call home; only the installers (.pkg, Inno Setup, install.sh), the piano-pack downloaders and
+  # `sdsp-bus setup` post one event each: install_completed, pack_downloaded, mcp_registered.
+  # No anon id is sent, so every row is a count, never a person. Opt-out: the installer checkbox
+  # or SDSP_NO_STATS=1. One id on three desktops, told apart by `platform`.
+  - id: superduper-dsp
+    name: SuperDuper DSP
+    platform: macos
+    bundle_id: co.superduperai.dsp
+  - id: superduper-dsp
+    platform: windows
+    bundle_id: co.superduperai.dsp
+  - id: superduper-dsp
+    platform: linux
+    bundle_id: co.superduperai.dsp
 
 # Marketing channels: where we publish that sends people to our products. NOT event sources: a
 # channel has no script, it is absent from SOURCE_IDS, and ingest rejects an event with its id.

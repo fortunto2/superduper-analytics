@@ -15,7 +15,9 @@ export const SourceId = z
   .max(40)
   .regex(/^[a-z0-9-]+$/, "lowercase, digits and dashes — it becomes a partition value");
 
-export const Platform = z.enum(["web", "ios", "android", "macos", "server"]);
+// "windows" and "linux" added 2026-12-20 for superduper-dsp: its installers and CLI report from
+// desktops where no browser user agent exists to say which OS it is.
+export const Platform = z.enum(["web", "ios", "android", "macos", "server", "windows", "linux"]);
 
 /**
  * Event names are deliberately open. Fixed taxonomies rot: every product invents a verb the
