@@ -297,7 +297,12 @@ async function listProductsTool(env: McpEnv, now: number): Promise<ToolResult> {
       ? result.overview.stats.sources.filter(isReporting).map(r => r.source)
       : [],
   );
+  // Without the store nothing is known about any counter, and "NOT INSTALLED" on every site
+  // would send the reader off to install what is already there.
+  const counter = (id: string) =>
+    !result.ok ? "state unknown" : reporting.has(id) ? "reporting" : "NOT INSTALLED";
   const lines = [
+    ...(result.ok ? [] : [storeFailure(result.body).text, "The registry below is still complete.", ""]),
     `${SOURCE_IDS.length} registered sources — ${SITES.length} sites ` +
       `(${SITES.filter(s => s.retired).length} retired), ` +
       `${SOURCE_IDS.length - SITES.length} app-only.`,
@@ -307,14 +312,14 @@ async function listProductsTool(env: McpEnv, now: number): Promise<ToolResult> {
       // somebody forgot, and a reader who acts on it goes looking for a dead repository.
       const state = s.retired
         ? "RETIRED — switched off, kept for the history under this id"
-        : `counter ${reporting.has(s.id) ? "reporting" : "NOT INSTALLED"}`;
+        : `counter ${counter(s.id)}`;
       return `- ${s.id} — ${s.url} — ${state}`;
     }),
     "",
     "App-only sources (iOS, reporting through the Swift snippet when it ships):",
     ...SOURCE_IDS.filter(id => !SITES.some(s => s.id === id)).map(id => `- ${id}`),
   ];
-  return { text: lines.join("\n") };
+  return { text: lines.join("\n"), isError: !result.ok };
 }
 
 async function networkTool(env: McpEnv, days: number): Promise<ToolResult> {

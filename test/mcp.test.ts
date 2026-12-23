@@ -99,7 +99,7 @@ describe("tools", () => {
     ]);
   });
 
-  it("lists products from the registry without touching the network", async () => {
+  it("lists products from the registry even when the store cannot be read", async () => {
     const body = (await (
       await post(
         { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "list_products" } },
@@ -108,7 +108,9 @@ describe("tools", () => {
     ).json()) as { result: { content: { text: string }[] } };
     const text = body.result.content[0]?.text ?? "";
     expect(text).toContain("superduperai");
-    expect(text).toContain("NOT INSTALLED");
+    // No network in tests, so the counters are unknown here; "NOT INSTALLED" would be a claim.
+    expect(text).toContain("counter state unknown");
+    expect(text).not.toContain("NOT INSTALLED");
   });
 
   it("rejects an unknown tool rather than answering emptily", async () => {

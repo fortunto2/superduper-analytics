@@ -107,6 +107,21 @@ describe("when the store refuses", () => {
       expect(result.content[0]?.text).toMatchSnapshot();
     });
   }
+
+  // Not in the loop above: its text is the registry, which a snapshot must not pin.
+  it("list_products says the counters are unknown, never that they are not installed", async () => {
+    stub();
+    const read = await call("list_products");
+    expect(read.isError).toBe(false);
+    expect(read.content[0]?.text).toContain("counter NOT INSTALLED");
+
+    stub(503);
+    const refused = await call("list_products");
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text).toContain("upstream said no");
+    expect(refused.content[0]?.text).toContain("counter state unknown");
+    expect(refused.content[0]?.text).not.toContain("NOT INSTALLED");
+  });
 });
 
 describe("text a visitor sent is marked as such", () => {
