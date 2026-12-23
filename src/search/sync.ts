@@ -24,10 +24,20 @@ export const LAG_DAYS = 3;
  *
  * Уточнения глубже двух дней подберёт следующий прогон: окно скользит каждые сутки.
  * Days no run ever got are a different thing and are not left to the window: see `planDays`.
+ *
+ * The account is on Workers Paid (docs/ARCHITECTURE.md), where the limit is 10,000. The window
+ * alone is past 50 with today's sites, so going back to Free means moving this job to its own
+ * cron first. What a failed night may add to it is bounded by `CATCH_UP_DAYS`.
  */
 const RESTATE_DAYS = 2;
 
-/** Missed days one run goes back for, per site. A longer hole closes over several nights. */
+/**
+ * Missed days one run goes back for. A longer hole closes over several nights.
+ *
+ * Search Console shares the ten between ALL its sites (`shareCatchUp`): at two calls a day, at
+ * most 20 calls on top of the window however many sites wait. GA4 has a cron to itself and three
+ * sites, so there it is ten per site: 1 + 3 × (3 + 10) = 40 calls at worst.
+ */
 export const CATCH_UP_DAYS = 10;
 
 /**
@@ -45,9 +55,27 @@ export function planDays(to: string, restate: number, through: string | undefine
   return [...missed, ...daysBetween(window, to)];
 }
 
+/**
+ * One run's catch-up, divided: `CATCH_UP_DAYS` in total, whole sites first, shortest hole first.
+ *
+ * Shortest first because a site that waits re-asks one more day every night (its watermark stands
+ * still while the window moves on). Closing sites one by one makes the queue shorter each night;
+ * a day for everybody would leave all of them open and growing.
+ */
+function shareCatchUp(sites: readonly { id: string; missed: string[] }[]): Map<string, string[]> {
+  const share = new Map<string, string[]>();
+  let left = CATCH_UP_DAYS;
+  for (const { id, missed } of [...sites].sort((a, b) => a.missed.length - b.missed.length)) {
+    const taken = missed.slice(0, left);
+    share.set(id, taken);
+    left -= taken.length;
+  }
+  return share;
+}
+
 /** What a refill by hand did not reach in one call, and the call that goes on from there. */
-export function refillNote(from: string, to: string, restate: number): string[] {
-  const next = dayBefore(from, -CATCH_UP_DAYS);
+export function refillNote(from: string, to: string, restate: number, reached = CATCH_UP_DAYS): string[] {
+  const next = dayBefore(from, -reached);
   return next < dayBefore(to, restate - 1) ? [`refill stopped before ${next}: call again with from=${next}`] : [];
 }
 
@@ -84,7 +112,10 @@ export type SearchSyncResult = {
 export async function syncSearchConsole(
   env: SearchEnv & { STORES?: D1Database },
   now: number,
-  /** Refill by hand from this day. At most CATCH_UP_DAYS of it per call; the notes say where to go on. */
+  /**
+   * Refill by hand from this day. A call takes the same days for every site, or going on from the
+   * day in the notes would skip some of them: CATCH_UP_DAYS divided by the sites, at least one.
+   */
   explicitFrom?: string,
 ): Promise<SearchSyncResult> {
   const notes: string[] = [];
@@ -126,7 +157,6 @@ export async function syncSearchConsole(
   }
   const access = token;
   const through = new Map([[JOB, to]]);
-  const asked = new Set<string>();
 
   const statement = db.prepare(
     `INSERT INTO search_daily (day, site, kind, key, clicks, impressions, position, fetched)
@@ -136,7 +166,8 @@ export async function syncSearchConsole(
        position = excluded.position, fetched = excluded.fetched`,
   );
 
-  let rows = 0;
+  type Plan = { id: string; property: string; scope: string | undefined; missed: string[]; asked: string[]; failed: Set<string> };
+  const plans: Plan[] = [];
   for (const site of sites) {
     const property = propertyFor(site.url, properties);
     if (property === undefined) {
@@ -153,11 +184,12 @@ export async function syncSearchConsole(
     }
     // Доменный ресурс покрывает ВСЕ поддомены разом: без фильтра superduperai.co забирает
     // строки books, live2play и остальных соседей, а они — его. См. `pageScope`.
-    const scope = pageScope(site.url, property);
+    plans.push({ id: site.id, property, scope: pageScope(site.url, property), missed: [], asked: [], failed: new Set() });
+  }
 
-    const days = planDays(to, RESTATE_DAYS, previous.get(site.id), explicitFrom);
-    for (const day of days) asked.add(day);
-    const failed = new Set<string>();
+  let rows = 0;
+  const ask = async ({ id, property, scope, asked, failed }: Plan, days: string[]) => {
+    asked.push(...days);
     // Дни и разрезы одного сайта независимы — идут разом, а не по очереди. Последовательно
     // это давало по секунде на вызов и минуты общего времени на ровном месте.
     const tasks: { day: string; kind: "query" | "page" }[] = [];
@@ -169,11 +201,11 @@ export async function syncSearchConsole(
       const chunk = await Promise.all(
         tasks.slice(i, i + CONCURRENCY).map(async (t) => {
           try {
-            return await fetchSearchDay(access, property, site.id, t.day, t.kind, scope);
+            return await fetchSearchDay(access, property, id, t.day, t.kind, scope);
           } catch (error) {
             // Один сайт без доступа не должен уносить остальные: ресурс мог быть не подтверждён
             // для сервисного аккаунта, и это факт про настройку, а не сбой джоба.
-            failures.push(`${site.id} ${t.day} ${t.kind}: ${String(error)}`);
+            failures.push(`${id} ${t.day} ${t.kind}: ${String(error)}`);
             failed.add(t.day);
             return [];
           }
@@ -190,13 +222,27 @@ export async function syncSearchConsole(
       );
     }
     rows += collected.length;
-    through.set(site.id, advance(previous.get(site.id), days, failed));
+  };
+
+  // The window of every site before the first missed day of any: if the calls do run out, they
+  // run out on the days that can wait.
+  for (const plan of plans) {
+    const days = planDays(to, RESTATE_DAYS, previous.get(plan.id), explicitFrom);
+    await ask(plan, days.slice(-RESTATE_DAYS));
+    plan.missed = days.slice(0, -RESTATE_DAYS);
+  }
+  const refill = Math.max(1, Math.floor(CATCH_UP_DAYS / Math.max(1, plans.length)));
+  // A site Google refuses tonight would only spend the others' share on more refusals.
+  const share = shareCatchUp(plans.filter((p) => p.failed.size === 0));
+  for (const plan of plans) {
+    await ask(plan, explicitFrom === undefined ? (share.get(plan.id) ?? []) : plan.missed.slice(0, refill));
+    through.set(plan.id, advance(previous.get(plan.id), plan.asked.sort(), plan.failed));
   }
 
   await writeSync(db, PROVIDER, through, now, failures.join("; ").slice(0, 500));
   notes.push(...failures);
-  if (explicitFrom !== undefined) notes.push(...refillNote(explicitFrom, to, RESTATE_DAYS));
-  return { provider: PROVIDER, days: asked.size, sites: sites.length, rows, notes };
+  if (explicitFrom !== undefined) notes.push(...refillNote(explicitFrom, to, RESTATE_DAYS, refill));
+  return { provider: PROVIDER, days: new Set(plans.flatMap((p) => p.asked)).size, sites: sites.length, rows, notes };
 }
 
 /** Показы по дням и сайтам — для тренда. Форма совпадает с рядами графика намеренно. */

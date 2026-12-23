@@ -419,6 +419,21 @@ describe("a night the rollup missed", () => {
     expect(fetched).toHaveBeenCalledTimes(4); // yesterday and at most three missed days
   });
 
+  it("shares ten page queries between the days of a night, and asks for every one of them", async () => {
+    const asked: string[] = [];
+    // Every answer is full, always from a site not cut yet: no day can ever finish.
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const sql = String(init?.body);
+      asked.push(/toDate\(timestamp\) = '([\d-]+)'/.exec(sql)![1]!);
+      const source = `site${sql.split("blob1 !=").length}`;
+      return new Response(JSON.stringify({ data: Array.from({ length: 1000 }, (_, i) => ({ source, key: `/p${i}`, page_views: 1, engaged: 0 })) }));
+    }));
+    await rollupPages({ ...ae, STORES: env.STORES }, NEXT);
+    expect(asked).toHaveLength(10);
+    expect([...new Set(asked)]).toEqual(["2026-11-20", "2026-11-19", "2026-11-18", "2026-11-17"]);
+    expect(await days("page_daily")).toEqual([]);
+  });
+
   it("asks for one day only when a day is named by hand", async () => {
     const fetched = answering();
     vi.stubGlobal("fetch", fetched);

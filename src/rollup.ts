@@ -28,8 +28,12 @@ import { dayBefore, daysBetween, utcDay } from "./stores/schema";
  */
 const PAGE_ARCHIVE_LIMIT = 1000;
 
-/** Sites that may each fill a whole page list in one day before the archive gives up on it. */
-const PAGE_ARCHIVE_ROUNDS = 10;
+/**
+ * Page list queries one run may make, all its days together. A day takes one, and one more for
+ * each site that fills the list. The 05:00 cron pays for its jobs out of one budget, so with
+ * `rollupDay` (one query a day, `CATCH_UP_PER_RUN`) a night of rollups is 14 calls at most.
+ */
+const PAGE_ARCHIVE_QUERIES = 10;
 
 /**
  * Pages of one day, without the sites in `skip`. `event` and `blob9` as in `buildPagesQuery`,
@@ -62,11 +66,20 @@ export function buildPageArchiveQuery(dataset: string, day: string, skip: readon
  * out of the only copy that outlives Analytics Engine. When an answer comes back full, the site
  * with the most rows keeps what it got and the rest are asked again without it. An ordinary day
  * is one query, where a query per site would be twenty every night for a case that is rare.
+ *
+ * `budget` is shared by the days of a run; `reserve` is what this day must leave in it, one query
+ * for each day still waiting, or one crawled day would keep the others from being asked at all.
  */
-async function askPages(env: StatsEnv, day: string): Promise<{ rows: Breakdown[]; cut: string[] }> {
+async function askPages(
+  env: StatsEnv,
+  day: string,
+  budget: { left: number },
+  reserve: number,
+): Promise<{ rows: Breakdown[]; cut: string[] }> {
   const rows: Breakdown[] = [];
   const cut: string[] = [];
-  for (let round = 0; round < PAGE_ARCHIVE_ROUNDS; round += 1) {
+  while (budget.left > reserve) {
+    budget.left -= 1;
     const response = await askSql(env, buildPageArchiveQuery(env.DATASET, day, cut));
     if (!response.ok) throw new Error(`sql ${response.status}`);
     const payload: unknown = await response.json();
@@ -117,7 +130,8 @@ async function rollNight<T extends DayResult>(
   now: number,
   provider: "rollup" | "rollup_pages",
   held: "own_daily WHERE" | "page_daily WHERE provider = 'own' AND",
-  roll: (day: string) => Promise<T>,
+  /** `waiting`: how many days of this night come after this one. */
+  roll: (day: string, waiting: number) => Promise<T>,
 ): Promise<T> {
   const yesterday = dayBefore(utcDay(now), 1);
   const first = dayBefore(yesterday, CATCH_UP_WINDOW_DAYS);
@@ -131,9 +145,9 @@ async function rollNight<T extends DayResult>(
     .reverse()
     .slice(0, CATCH_UP_PER_RUN);
 
-  const night = await roll(yesterday);
+  const night = await roll(yesterday, missed.length);
   const caught_up: T[] = [];
-  for (const day of missed) caught_up.push(await roll(day));
+  for (const [i, day] of missed.entries()) caught_up.push(await roll(day, missed.length - 1 - i));
 
   const all = [night, ...caught_up];
   for (const r of all) if (r.rows > 0) have.add(r.day);
@@ -234,15 +248,25 @@ export async function rollupPages(
   if (db === undefined || env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
     return { day, rows: 0, note: "not configured" };
   }
-  if (explicitDay !== undefined) return rollDayPages(env, db, now, explicitDay);
-  return rollNight(db, now, "rollup_pages", "page_daily WHERE provider = 'own' AND", (d) => rollDayPages(env, db, now, d));
+  const budget = { left: PAGE_ARCHIVE_QUERIES };
+  if (explicitDay !== undefined) return rollDayPages(env, db, now, explicitDay, budget, 0);
+  return rollNight(db, now, "rollup_pages", "page_daily WHERE provider = 'own' AND", (d, waiting) =>
+    rollDayPages(env, db, now, d, budget, waiting),
+  );
 }
 
-async function rollDayPages(env: StatsEnv, db: D1Database, now: number, day: string): Promise<DayResult> {
+async function rollDayPages(
+  env: StatsEnv,
+  db: D1Database,
+  now: number,
+  day: string,
+  budget: { left: number },
+  reserve: number,
+): Promise<DayResult> {
   let rows: Breakdown[];
   let cut: string[];
   try {
-    ({ rows, cut } = await askPages(env, day));
+    ({ rows, cut } = await askPages(env, day, budget, reserve));
   } catch (error) {
     // Nothing is written, not even the sites already read: a day half in the archive would look
     // held, and no later night would come back for it.
