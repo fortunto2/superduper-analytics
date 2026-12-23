@@ -252,6 +252,13 @@ describe("trust the edge, not the client", () => {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0",
       "browser",
     ],
+    [
+      "a person in Telegram's own browser on Android",
+      "web",
+      "Mozilla/5.0 (Linux; Android 10; K) Telegram-Android/11.7.3 (Samsung SM-A750F; Android 10; SDK 29; LOW)",
+      "browser",
+    ],
+    ["Telegram's link preview", "web", "TelegramBot (like TwitterBot)", "bot"],
     ["ios regardless of UA", "ios", SAFARI, "app"],
   ])("classifies %s as %s", (_label, platform, userAgent, expected) => {
     const events = accepted(

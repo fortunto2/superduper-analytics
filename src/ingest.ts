@@ -49,8 +49,10 @@ const MAX_REPORTED_ISSUES = 10;
  */
 // meta-* named on purpose: meta-webindexer/1.1 (Meta AI search) renders JS in Chrome and was
 // caught only by «crawler» in its docs URL — 436 of rustman's 558 «people-days» 19–25 Nov 2026.
+// No bare «telegram»: its Android in-app browser says Telegram-Android/, and that is a person.
+// The preview fetcher is TelegramBot and is caught by «bot».
 const BOT_UA =
-  /bot|crawl|spider|slurp|headless|preview|monitor|curl|wget|python-requests|facebookexternalhit|facebookcatalog|meta-webindexer|meta-externalagent|meta-externalads|whatsapp|telegram/i;
+  /bot|crawl|spider|slurp|headless|preview|monitor|curl|wget|python-requests|facebookexternalhit|facebookcatalog|meta-webindexer|meta-externalagent|meta-externalads|whatsapp/i;
 
 /**
  * Autonomous systems that are clouds and hosting, not homes or offices. A person does not
