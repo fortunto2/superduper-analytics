@@ -16,7 +16,7 @@ import { MAX_WINDOW_DAYS } from "./days";
 import { deriveAnon } from "./anon";
 import { buildFeed } from "./feed";
 import { DASHBOARD } from "./dashboard";
-import { edgeBotReason, ingest, uaKind } from "./ingest";
+import { edgeBotReason, HOOK_ONLY_NAMES, ingest, uaKind } from "./ingest";
 import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mailroom";
 import { isRegisteredOrigin } from "./registry";
 import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS } from "./open";
@@ -440,6 +440,8 @@ app.post("/e", async (c) => {
   }
 
   if (!result.ok) return c.json(result.body, result.status);
+  const reserved = result.events.find((e) => HOOK_ONLY_NAMES.has(e.name));
+  if (reserved) return c.json({ error: "reserved_name", name: reserved.name }, 403);
 
   // Not a visitor: a preview deploy, a dev server, or the tag pasted somewhere it does not
   // belong. Checked AFTER validation so a misconfigured site still gets a real error about a

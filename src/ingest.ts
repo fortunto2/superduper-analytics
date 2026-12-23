@@ -44,6 +44,24 @@ const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const MAX_REPORTED_ISSUES = 10;
 
 /**
+ * What only the signed webhook may report: what happened to our emails. `/e` is open to anyone,
+ * so there these names are refused. The list is hooks/mailroom.ts's own (a test compares them),
+ * and not every `email_*`: `email_captured` is a goal life2film.com sends from its form.
+ */
+export const HOOK_ONLY_NAMES: ReadonlySet<string> = new Set([
+  "email_sent",
+  "email_delivered",
+  "email_delayed",
+  "email_opened",
+  "email_clicked",
+  "email_bounced",
+  "email_complained",
+  "email_unsubscribed",
+  "email_suppressed",
+  "email_failed",
+]);
+
+/**
  * Heuristic, and named as one. Cloudflare's real bot score lives in
  * `request.cf.botManagement`, which is Enterprise-only, so this is what we get.
  */

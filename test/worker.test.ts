@@ -4,6 +4,8 @@
  */
 import { SELF, env } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
+// @ts-expect-error raw.d.ts declares ?raw for .sql and .jsonc only; vite serves any file so.
+import mailroomSource from "../src/hooks/mailroom.ts?raw";
 
 const INGEST = "https://analytics.example/e";
 
@@ -64,6 +66,27 @@ describe("POST /e", () => {
       expect(spy).toHaveBeenCalledTimes(2);
       // The path reached the sink already stripped — ingest ran before the write, not after.
       expect(spy.mock.calls[0]?.[0]?.blobs?.[3]).toBe("/pricing");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("refuses the events only the signed Mailroom hook may report", async () => {
+    // Read from the hook's own table, so an event added there and not reserved fails here.
+    const names = [...String(mailroomSource).matchAll(/": "(email_\w+)"/g)].map((m) => m[1]!);
+    expect(names).toContain("email_opened");
+    const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
+    try {
+      for (const name of names) {
+        const res = await post(batch(pageView, { source: "life2film", platform: "server", name }));
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({ error: "reserved_name", name });
+      }
+      expect(spy).not.toHaveBeenCalled();
+      // A site's own goal: life2film.com sends this one from its email form.
+      const own = await post(batch({ source: "life2film", platform: "web", name: "email_captured" }));
+      expect(own.status).toBe(204);
+      expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       spy.mockRestore();
     }
