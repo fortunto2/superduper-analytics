@@ -123,3 +123,40 @@ describe("links built from data", () => {
     expect(await count(html, "a.golink")).toBe(3);
   });
 });
+
+describe("the 1y view", () => {
+  it("reads products from the archive and says nothing about counters", async () => {
+    // Past 90 days the event store is empty, so there are no source rows. The page took that for
+    // "this product does not exist" and "no site has a counter"; the archive knows better.
+    const day = { day: "2026-03-01", provider: "own" };
+    const body = overview(
+      { window_days: 365, beyond_retention: true },
+      {
+        history: [
+          { ...day, source: "alpha", page_views: 111 },
+          { ...day, source: "beta", page_views: 222 },
+        ],
+        search: [{ site: "alpha", key: "a query", impressions: 9, clicks: 1, position: 3 }],
+        edge_available: true,
+        coverage: [
+          { zone: "alpha.example", sites: ["alpha"], edge_page_views: 50, edge_uniques: 5, our_page_views: 0 },
+        ],
+      },
+    );
+
+    const one = await draw(body, { search: "?p=alpha", days: 365 });
+    expect(one).toContain('<a class="chip on" href="?p=alpha">alpha</a>');
+    expect(one).toContain('<a class="chip" href="?p=beta">beta</a>');
+    expect(one).toContain('<td class="n">111</td>');
+    expect(one).not.toContain('<td class="n">222</td>');
+    // The property address comes from the source rows; without them there is nothing to link to.
+    expect(one).toContain("a query");
+    expect(one).not.toContain("Open in Search Console");
+
+    const all = await draw(body, { days: 365 });
+    expect(all).toContain('<td class="n">222</td>');
+    expect(all).not.toContain("Counter coverage");
+    expect(all).not.toContain("no counter");
+    expect(all).not.toContain("Counters live");
+  });
+});
