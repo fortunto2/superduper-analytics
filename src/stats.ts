@@ -422,7 +422,19 @@ export function parseBreakdown(payload: unknown): Breakdown[] {
 export type Goal = { source: string; name: string; placement: string; count: number };
 
 /**
- * Цели — всё, что не `page_viewed` и не `page_engaged`.
+ * Names that are never a goal: the page view and its engagement are the background, and errors
+ * have their own page (/dashboard/errors) — counted as goals, they would outrank every button on
+ * a broken site. One list for the goals query and for `src/conversion.ts`.
+ */
+export const NON_GOAL_EVENTS: readonly string[] = [
+  "page_viewed",
+  "page_engaged",
+  "js_error",
+  "server_error",
+];
+
+/**
+ * Цели — всё, чего нет в `NON_GOAL_EVENTS`.
  *
  * Отдельный список, а не строка в общей таблице: просмотр это фон, а цель — то, ради чего сайт
  * существует. Скачать бинарник, уйти в магазин, начать регистрацию. Их единицы против сотен
@@ -442,10 +454,7 @@ export function buildGoalsQuery(dataset: string, days: number): string {
     `FROM ${dataset}`,
     `WHERE timestamp > NOW() - INTERVAL '${days}' DAY`,
     "  AND blob9 != 'bot'",
-    "  AND blob3 != 'page_viewed' AND blob3 != 'page_engaged'",
-    // Ошибки — не цели: у них своя страница (/dashboard/errors), и в списке целей они встали бы
-    // выше любой кнопки на сломанном сайте.
-    "  AND blob3 != 'js_error' AND blob3 != 'server_error'",
+    ...NON_GOAL_EVENTS.map((name) => `  AND blob3 != '${name}'`),
     "GROUP BY source, name, placement",
     "ORDER BY count DESC",
     "LIMIT 40",

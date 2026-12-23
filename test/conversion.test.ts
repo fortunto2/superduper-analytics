@@ -82,6 +82,15 @@ describe("summarize", () => {
     expect(rows[0]?.engagement).toBeCloseTo(0.6);
   });
 
+  it("does not count errors as goals — a page that throws on every view converts nobody", () => {
+    const rows = summarize([
+      row("/broken", "page_viewed", 100),
+      row("/broken", "js_error", 100),
+      row("/broken", "server_error", 20),
+    ]);
+    expect(rows[0]).toMatchObject({ page_views: 100, goals: 0, conversion: 0, by_goal: [] });
+  });
+
   it("drops a page below the view threshold, where one click reads as 100%", () => {
     const rows = summarize([row("/rare", "page_viewed", 1), row("/rare", "clicked", 1)]);
     expect(rows).toEqual([]);
