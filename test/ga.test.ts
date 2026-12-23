@@ -6,12 +6,13 @@
  * Без сети и без ключей — то же правило, что и везде здесь.
  */
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import schemaSql from "../db/schema.sql?raw";
 import wranglerConfig from "../wrangler.jsonc?raw";
 import { gaReportBody, gaSites, parseGaReport } from "../src/ga/api";
-import { GA_CRON, writeGaRows } from "../src/ga/sync";
+import { GA_CRON, syncGoogleAnalytics, writeGaRows } from "../src/ga/sync";
 import { rollupPages } from "../src/rollup";
+import { writeSync } from "../src/stores/db";
 
 describe("gaReportBody", () => {
   it("спрашивает только свой хост", () => {
@@ -136,5 +137,78 @@ describe("две строки на один день", () => {
       `SELECT page_views FROM page_daily WHERE provider = 'ga4'`,
     ).all<{ page_views: number }>();
     expect(results).toEqual([{ page_views: 168 }]);
+  });
+});
+
+/** A service account whose key exists only in this file: the JWT must sign, nobody verifies it. */
+async function serviceAccount() {
+  const pair = (await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  )) as CryptoKeyPair;
+  const der = new Uint8Array((await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer);
+  const body = btoa(String.fromCharCode(...der));
+  return {
+    GOOGLE_SA_EMAIL: "sa@example.iam.gserviceaccount.com",
+    GOOGLE_SA_KEY: `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`,
+  };
+}
+
+describe("the nightly GA4 job leaves a record truth can read", () => {
+  const NOW = Date.UTC(2026, 10, 20, 5, 20); // yesterday is 2026-11-19
+  let account: Awaited<ReturnType<typeof serviceAccount>>;
+  beforeAll(async () => {
+    account = await serviceAccount();
+  });
+  beforeEach(async () => {
+    for (const table of ["store_sync", "page_daily"]) await env.STORES.exec(`DROP TABLE IF EXISTS ${table}`);
+    for (const statement of schemaSql.replace(/--[^\n]*/g, "").split(";")) {
+      const sql = statement.trim();
+      if (sql !== "") await env.STORES.exec(`${sql.replace(/\s+/g, " ")};`);
+    }
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Google, refusing the days `refuse` names. Returns the days it was asked for. */
+  function google(refuse: (day: string) => number | undefined): string[] {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("oauth2")) return new Response(JSON.stringify({ access_token: "t" }));
+      const day = (JSON.parse(String(init?.body)) as { dateRanges: { startDate: string }[] }).dateRanges[0]!.startDate;
+      asked.push(day);
+      const status = refuse(day);
+      if (status !== undefined) return new Response("no role on this property", { status });
+      return new Response(JSON.stringify({ rows: [{ dimensionValues: [{ value: "/" }], metricValues: [{ value: "5" }, { value: "1" }] }] }));
+    }));
+    return asked;
+  }
+  const synced = async () =>
+    (await env.STORES.prepare("SELECT source, through, note FROM store_sync WHERE provider = 'ga4'").all<{ source: string; through: string; note: string }>()).results;
+
+  it("puts a 403 in the notes and in store_sync, and does not move the watermark", async () => {
+    google(() => 403);
+    const result = await syncGoogleAnalytics({ ...account, STORES: env.STORES }, NOW);
+    expect(result.rows).toBe(0);
+    expect(result.notes.join()).toContain("403");
+    const row = (await synced()).find((r) => r.source === "miralinka");
+    expect(row?.note).toContain("403");
+    expect(row?.through).toBe("2026-11-16"); // before the first day it was refused
+  });
+
+  it("goes back for the days it missed, and stops the watermark at the first refusal", async () => {
+    await writeSync(env.STORES, "ga4", new Map([["miralinka", "2026-11-09"], ["life2film", "2026-11-18"]]), 1);
+    const asked = google((day) => (day === "2026-11-14" ? 429 : undefined));
+    await syncGoogleAnalytics({ ...account, STORES: env.STORES }, NOW);
+    expect(new Set(asked)).toEqual(new Set([10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((d) => `2026-11-${d}`)));
+    const rows = await synced();
+    expect(rows.find((r) => r.source === "miralinka")?.through).toBe("2026-11-13");
+    expect(rows.find((r) => r.source === "life2film")?.through).toBe("2026-11-19");
+  });
+
+  it("records a refused token as one failure of the job", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("invalid_grant", { status: 400 })));
+    await syncGoogleAnalytics({ ...account, STORES: env.STORES }, NOW);
+    expect(await synced()).toEqual([{ source: "all", through: "2026-11-16", note: expect.stringContaining("error") }]);
   });
 });

@@ -118,7 +118,7 @@ export function truthFindings(input: TruthInput): Finding[] {
   const recent = input.syncs.filter((s) => daysApart(s.ran, input.today) <= RAN_RECENT_DAYS);
   const errors = new Map<string, Set<string>>();
   for (const s of recent) {
-    if (s.note === null || !/error|\b40[13]\b|\b5\d\d\b|forbidden/i.test(s.note)) continue;
+    if (s.note === null || !/error|\b40[13]\b|\b429\b|\b5\d\d\b|forbidden/i.test(s.note)) continue;
     const note = s.note.slice(0, 160);
     errors.set(note, (errors.get(note) ?? new Set()).add(s.provider));
   }

@@ -4,9 +4,9 @@
  * and no credentials — the same rule as everywhere else here.
  */
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import schemaSql from "../db/schema.sql?raw";
-import { findSilent, readOwnHistory } from "../src/rollup";
+import { findSilent, readOwnHistory, rollupDay, rollupPages } from "../src/rollup";
 import { RETENTION_DAYS } from "../src/schema";
 import { buildPagesQuery, buildQuery } from "../src/stats";
 import { parseSalesReport, rowsSalesWrites } from "../src/stores/appstore";
@@ -373,5 +373,57 @@ describe("which apps Apple is asked about", () => {
     const ids = onAppStore(APPS).map((a) => a.id);
     expect(ids).toContain("life2film");
     expect(ids).not.toContain("specbridge");
+  });
+});
+
+describe("a night the rollup missed", () => {
+  const NIGHT = Date.UTC(2026, 10, 20, 5, 0);
+  const NEXT = NIGHT + 86_400_000;
+  const ae = { DATASET: "events", CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "tok" };
+
+  beforeEach(async () => {
+    for (const table of ["own_daily", "page_daily", "store_sync"]) await env.STORES.exec(`DROP TABLE IF EXISTS ${table}`);
+    for (const statement of schemaSql.replace(/--[^\n]*/g, "").split(";")) {
+      const sql = statement.trim();
+      if (sql !== "") await env.STORES.exec(`${sql.replace(/\s+/g, " ")};`);
+    }
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Analytics Engine holding events for the 19th and the 20th only. */
+  const answering = () =>
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      const day = /toDate\(timestamp\) = '([\d-]+)'/.exec(String(init?.body))?.[1] ?? "";
+      const rows = ["2026-11-19", "2026-11-20"].includes(day)
+        ? [{ source: "rustman", platform: "web", key: "/", events: 3, bot_events: 0, page_views: 2, engaged: 1, people_raw: 1, max_sample: 1 }]
+        : [];
+      return new Response(JSON.stringify({ data: rows }));
+    });
+  const days = async (table: string) =>
+    (await env.STORES.prepare(`SELECT DISTINCT day FROM ${table} ORDER BY day`).all<{ day: string }>()).results.map((r) => r.day);
+
+  it.each([
+    ["rollup", "own_daily", rollupDay],
+    ["rollup_pages", "page_daily", rollupPages],
+  ] as const)("%s: a 500 is on record, and the next night writes both days", async (provider, table, roll) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500 })));
+    await roll({ ...ae, STORES: env.STORES }, NIGHT);
+    const sync = () => env.STORES.prepare("SELECT through, note FROM store_sync WHERE provider = ?").bind(provider).first();
+    expect(await sync()).toEqual({ through: "2026-11-05", note: expect.stringContaining("error: 2026-11-19 sql 500") });
+
+    const fetched = answering();
+    vi.stubGlobal("fetch", fetched);
+    await roll({ ...ae, STORES: env.STORES }, NEXT);
+    expect(await days(table)).toEqual(["2026-11-19", "2026-11-20"]);
+    expect(await sync()).toEqual({ through: "2026-11-20", note: "" });
+    expect(fetched).toHaveBeenCalledTimes(4); // yesterday and at most three missed days
+  });
+
+  it("asks for one day only when a day is named by hand", async () => {
+    const fetched = answering();
+    vi.stubGlobal("fetch", fetched);
+    await rollupDay({ ...ae, STORES: env.STORES }, NEXT, "2026-11-19");
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(await days("own_daily")).toEqual(["2026-11-19"]);
   });
 });

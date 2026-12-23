@@ -77,7 +77,10 @@ export function parseGaReport(
     .filter((row) => row.path !== "");
 }
 
-/** Один день одного сайта. Ошибка — пустой список: сутки без GA не должны ронять весь джоб. */
+/**
+ * One day of one site. A refusal THROWS, as in search/console.ts: until 24 Dec 2026 it was an
+ * empty list, so a 403 or a 429 reported success with no rows. The job catches it per day.
+ */
 export async function fetchGaDay(
   token: string,
   property: string,
@@ -90,6 +93,6 @@ export async function fetchGaDay(
     headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify(gaReportBody(host, day)),
   });
-  if (!response.ok) return [];
+  if (!response.ok) throw new Error(`${response.status} ${(await response.text()).slice(0, 120)}`);
   return parseGaReport(await response.json(), siteId, day);
 }

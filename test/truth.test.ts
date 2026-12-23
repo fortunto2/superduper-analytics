@@ -44,6 +44,14 @@ describe("does the data lie", () => {
     expect(rules(input)).toEqual(["sync-error"]);
   });
 
+  it("reads a 429 as an error: a quota refusal is a day nobody got", () => {
+    const input = {
+      ...clean,
+      syncs: [{ provider: "ga4", source: "life2film", through: "2026-11-03", ran: "2026-11-04", note: "life2film: 429 quota" }],
+    };
+    expect(rules(input)).toEqual(["sync-error"]);
+  });
+
   it("ignores notes from runs that are not current — those are history, not state", () => {
     const input = {
       ...clean,

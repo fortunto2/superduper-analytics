@@ -18,7 +18,8 @@
  * nobody is watching — and until now the only way to notice was to look.
  */
 import { askSql, buildPagesQuery, buildQuery, parseBreakdown, parseRows, type StatsEnv } from "./stats";
-import { dayBefore, utcDay } from "./stores/schema";
+import { writeSync } from "./stores/db";
+import { dayBefore, daysBetween, utcDay } from "./stores/schema";
 
 /**
  * Сколько страниц архивируется за сутки. Тысяча против шестидесяти на экране: у самого крупного
@@ -27,18 +28,76 @@ import { dayBefore, utcDay } from "./stores/schema";
  */
 const PAGE_ARCHIVE_LIMIT = 1000;
 
-export type RollupResult = {
+/** How far back a nightly run looks for days it never wrote, and how many of them it takes at once. */
+const CATCH_UP_WINDOW_DAYS = 14;
+const CATCH_UP_PER_RUN = 3;
+
+type DayResult = {
   day: string;
   rows: number;
-  sources: number;
-  sampled: boolean;
   note?: string;
+  /** The day was not read or not written, as opposed to read and empty. Only this is an error. */
+  failed?: true;
+  /** Missed days this run went back for. Absent when there were none. */
+  caught_up?: DayResult[];
 };
+
+export type RollupResult = DayResult & { sources: number; sampled: boolean };
+
+/**
+ * One night of a rollup: yesterday, then the days earlier runs missed, then a `store_sync` row.
+ *
+ * Until 24 Dec 2026 a night was yesterday and nothing else, and its failure was a line in
+ * console.log. A failed night was a hole nobody saw until Analytics Engine had dropped the day.
+ * The archive itself says which days are missing, so there is no second record to drift from it.
+ *
+ * Newest missing day first: a day that really had no events never gets a row and is asked again
+ * every night, and it must not use up the cap in front of a day that can still be filled.
+ */
+async function rollNight<T extends DayResult>(
+  db: D1Database,
+  now: number,
+  provider: "rollup" | "rollup_pages",
+  held: "own_daily WHERE" | "page_daily WHERE provider = 'own' AND",
+  roll: (day: string) => Promise<T>,
+): Promise<T> {
+  const yesterday = dayBefore(utcDay(now), 1);
+  const first = dayBefore(yesterday, CATCH_UP_WINDOW_DAYS);
+  const { results } = await db
+    .prepare(`SELECT DISTINCT day FROM ${held} day >= ? AND day <= ?`)
+    .bind(first, yesterday)
+    .all<{ day: string }>();
+  const have = new Set(results.map((r) => r.day));
+  const missed = daysBetween(first, dayBefore(yesterday, 1))
+    .filter((day) => !have.has(day))
+    .reverse()
+    .slice(0, CATCH_UP_PER_RUN);
+
+  const night = await roll(yesterday);
+  const caught_up: T[] = [];
+  for (const day of missed) caught_up.push(await roll(day));
+
+  const all = [night, ...caught_up];
+  for (const r of all) if (r.rows > 0) have.add(r.day);
+  // The last day the archive HOLDS, not the last one asked for: a counter that went dark
+  // everywhere answers "no events" every night, and that has to read as stuck.
+  const through = [...have].sort().pop() ?? first;
+  const note = all
+    .filter((r) => r.failed || (r.rows > 0 && r.note !== undefined))
+    .map((r) => `${r.failed ? "error: " : ""}${r.day} ${r.note}`)
+    .join("; ")
+    .slice(0, 500);
+  await writeSync(db, provider, new Map([["all", through]]), now, note);
+  return caught_up.length === 0 ? night : { ...night, caught_up };
+}
 
 /**
  * Yesterday, not today: a day still in progress would be written as if it were final and then
  * never corrected, because the primary key would already be taken. UTC throughout — the store's
  * day boundary is UTC and the local clock never enters into it.
+ *
+ * With `explicitDay` — that day alone, by hand: no catch-up and no `store_sync` row, the answer
+ * is on the caller's screen.
  */
 export async function rollupDay(
   env: StatsEnv & { STORES?: D1Database },
@@ -46,26 +105,31 @@ export async function rollupDay(
   explicitDay?: string,
 ): Promise<RollupResult> {
   const day = explicitDay ?? dayBefore(utcDay(now), 1);
-  if (env.STORES === undefined) return { day, rows: 0, sources: 0, sampled: false, note: "no D1" };
+  const db = env.STORES;
+  if (db === undefined) return { day, rows: 0, sources: 0, sampled: false, note: "no D1" };
   if (env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
     return { day, rows: 0, sources: 0, sampled: false, note: "not configured" };
   }
+  if (explicitDay !== undefined) return rollSources(env, db, now, explicitDay);
+  return rollNight(db, now, "rollup", "own_daily WHERE", (d) => rollSources(env, db, now, d));
+}
 
+async function rollSources(env: StatsEnv, db: D1Database, now: number, day: string): Promise<RollupResult> {
   // Окно — параметр, а не подмена строки в собранном SQL. Формат дня проверяет buildQuery.
   let sources;
   try {
     const response = await askSql(env, buildQuery(env.DATASET, { day }));
     if (!response.ok) {
-      return { day, rows: 0, sources: 0, sampled: false, note: `sql ${response.status}` };
+      return { day, rows: 0, sources: 0, sampled: false, note: `sql ${response.status}`, failed: true };
     }
     sources = parseRows(await response.json());
   } catch (error) {
-    return { day, rows: 0, sources: 0, sampled: false, note: String(error) };
+    return { day, rows: 0, sources: 0, sampled: false, note: String(error), failed: true };
   }
   if (sources.length === 0) return { day, rows: 0, sources: 0, sampled: false, note: "no events" };
 
   const sampled = sources.some((r) => r.max_sample > 1);
-  const statement = env.STORES.prepare(
+  const statement = db.prepare(
     `INSERT INTO own_daily (day, source, platform, metric, value, sampled, rolled)
      VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (day, source, platform, metric)
@@ -90,7 +154,7 @@ export async function rollupDay(
       statement.bind(day, row.source, row.platform, metric, value, sampled ? 1 : 0, now),
     ),
   );
-  await env.STORES.batch(binds);
+  await db.batch(binds);
 
   return { day, rows: binds.length, sources: sources.length, sampled };
 }
@@ -106,31 +170,36 @@ export async function rollupPages(
   env: StatsEnv & { STORES?: D1Database },
   now: number,
   explicitDay?: string,
-): Promise<{ day: string; rows: number; note?: string }> {
+): Promise<DayResult> {
   const day = explicitDay ?? dayBefore(utcDay(now), 1);
-  if (env.STORES === undefined || env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
+  const db = env.STORES;
+  if (db === undefined || env.CF_ACCOUNT_ID === undefined || env.CF_API_TOKEN === undefined) {
     return { day, rows: 0, note: "not configured" };
   }
+  if (explicitDay !== undefined) return rollDayPages(env, db, now, explicitDay);
+  return rollNight(db, now, "rollup_pages", "page_daily WHERE provider = 'own' AND", (d) => rollDayPages(env, db, now, d));
+}
 
+async function rollDayPages(env: StatsEnv, db: D1Database, now: number, day: string): Promise<DayResult> {
   // Потолок, а не верхушка: LIMIT по умолчанию 60 — это про экран. В архив должны попасть
   // все страницы всех сайтов за день, иначе тихий сайт исчезает из истории безвозвратно.
   let rows;
   try {
     const response = await askSql(env, buildPagesQuery(env.DATASET, { day }, PAGE_ARCHIVE_LIMIT));
-    if (!response.ok) return { day, rows: 0, note: `sql ${response.status}` };
+    if (!response.ok) return { day, rows: 0, note: `sql ${response.status}`, failed: true };
     rows = parseBreakdown(await response.json());
   } catch (error) {
-    return { day, rows: 0, note: String(error) };
+    return { day, rows: 0, note: String(error), failed: true };
   }
   if (rows.length === 0) return { day, rows: 0, note: "no pages" };
 
-  const statement = env.STORES.prepare(
+  const statement = db.prepare(
     `INSERT INTO page_daily (day, source, provider, path, page_views, engaged, rolled)
      VALUES (?, ?, 'own', ?, ?, ?, ?)
      ON CONFLICT (day, source, provider, path)
      DO UPDATE SET page_views = excluded.page_views, engaged = excluded.engaged, rolled = excluded.rolled`,
   );
-  await env.STORES.batch(
+  await db.batch(
     rows.map((r) => statement.bind(day, r.source, r.key, r.page_views, r.engaged, now)),
   );
   return { day, rows: rows.length };
