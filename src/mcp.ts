@@ -406,10 +406,12 @@ async function retentionTool(env: McpEnv, days: number, now: number): Promise<To
     ...(lines.length > 0 ? lines : ["No app sent an event with an install id in this window."]),
     "",
     "D1/D3/D7 = came back on exactly that day after the first one, counted only among " +
-      "installs first seen inside this window whose day N is already over — which is why the " +
-      "denominators differ and why a young counter shows n/a rather than zero. An install " +
-      "already seen before the window is not a new one: it is left out of these and of the " +
-      "return rate, and still counts in active and in events per install.",
+      "installs whose day N has begun — which is why the denominators differ and why a young " +
+      "counter shows n/a rather than zero. A day N that is today counts before it is over, so " +
+      "these can still rise. The first day is the first one INSIDE this window: an older " +
+      "install that is still active enters as if it were new and lifts these and the return " +
+      "rate, so do not read them as retention of new installs when the counter is older than " +
+      "the window.",
     "Returned = the same install was active on more than one calendar day. Installs first " +
       "seen within the last two days are excluded from the rate: they have not had the " +
       "chance to return, and leaving them in makes a growing app look like a leaking one.",

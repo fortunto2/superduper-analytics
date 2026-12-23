@@ -124,11 +124,16 @@ describe("when the store refuses", () => {
   });
 });
 
-it("retention says who is in D1/D3/D7, and does not promise that counters of different ages compare", async () => {
-  stub();
+it("retention describes the cohorts it really counts, beside the numbers that show it", async () => {
+  // Both installs may be months old: the read starts at the window, so nothing here can tell.
+  const seen = (anon: string, day: string) => ({ ...base, source: "life2film", events: 1, anon, day });
+  stub(200, [seen("A1", "2026-11-30"), seen("A2", "2026-11-29"), seen("A2", "2026-11-30")]);
   const text = (await call("retention", { days: 28 })).content[0]?.text;
-  expect(text).toContain("first seen inside this window whose day N is already over");
-  expect(text).toContain("already seen before the window is not a new one");
+  // A1's day 1 is today (1 December) and is already in the denominator.
+  expect(text).toContain("D1 50% (1/2), D3 n/a (0/0)");
+  expect(text).toContain("A day N that is today counts before it is over");
+  expect(text).toContain("an older install that is still active enters as if it were new");
+  expect(text).not.toContain("left out of these");
   expect(text).not.toContain("counters of different ages compare");
 });
 
