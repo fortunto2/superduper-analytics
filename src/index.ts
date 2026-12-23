@@ -296,7 +296,11 @@ app.get("/open.json", (c) =>
 app.get("/dashboard", (c) => {
   c.header("content-type", "text/html; charset=utf-8");
   c.header("cache-control", "private, no-store");
-  return c.body(DASHBOARD);
+  // The page draws paths that strangers sent. It escapes them; this is for the day it forgets:
+  // markup that got through cannot run, because only the page's own script knows the nonce.
+  const nonce = crypto.randomUUID();
+  c.header("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`);
+  return c.body(DASHBOARD.replace("<script>", `<script nonce="${nonce}">`));
 });
 
 /** Links that stop counting the owner, one per site. Under /dashboard so Access guards it too. */

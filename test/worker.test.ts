@@ -325,6 +325,21 @@ describe("the private side lives under its own prefix", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
   });
 
+  it("lets only the page's own script run, not one that arrived in a page path", async () => {
+    const load = async () => {
+      const res = await SELF.fetch(`https://analytics.example/dashboard?k=${env.DASHBOARD_KEY}`);
+      const csp = res.headers.get("content-security-policy") ?? "";
+      const scriptSrc = /script-src ([^;]*)/.exec(csp)?.[1];
+      return { scriptSrc, scripts: (await res.text()).match(/<script[^>]*>/g) };
+    };
+    const { scriptSrc, scripts } = await load();
+    // A nonce and nothing beside it: 'unsafe-inline' would let an onerror attribute run.
+    const nonce = /^'nonce-([\w-]{20,})'$/.exec(scriptSrc ?? "")?.[1];
+    expect(nonce).toBeDefined();
+    expect(scripts).toEqual([`<script nonce="${nonce}">`]);
+    expect((await load()).scriptSrc).not.toBe(scriptSrc);
+  });
+
   it("keeps the old address working, because it is in bookmarks and docs", async () => {
     const res = await SELF.fetch(`https://analytics.example/?k=${env.DASHBOARD_KEY}`, { redirect: "manual" });
     expect(res.status).toBe(302);
