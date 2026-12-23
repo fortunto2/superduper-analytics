@@ -2,10 +2,12 @@
  * The HTTP contract, exercised through a real request into workerd — status codes, the empty
  * 204 body, and the sendBeacon content-type path that the web snippet will depend on.
  */
-import { SELF, env } from "cloudflare:test";
-import { describe, expect, it, vi } from "vitest";
+import { SELF, createExecutionContext, env } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error raw.d.ts declares ?raw for .sql and .jsonc only; vite serves any file so.
 import mailroomSource from "../src/hooks/mailroom.ts?raw";
+import schemaSql from "../db/schema.sql?raw";
+import worker from "../src/index";
 
 const INGEST = "https://analytics.example/e";
 
@@ -411,5 +413,42 @@ describe("the shared key is compared whole", () => {
       expect(res.status).toBe(401);
     }
     expect((await SELF.fetch(`https://analytics.example/v1/stats?days=999&k=${key}`)).status).toBe(200);
+  });
+});
+
+describe("the nightly jobs, run by hand", () => {
+  beforeEach(async () => {
+    for (const table of ["store_sync", "own_daily", "page_daily", "search_daily"]) {
+      await env.STORES.exec(`DROP TABLE IF EXISTS ${table}`);
+    }
+    for (const statement of schemaSql.replace(/--[^\n]*/g, "").split(";")) {
+      const sql = statement.trim();
+      if (sql !== "") await env.STORES.exec(`${sql.replace(/\s+/g, " ")};`);
+    }
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const run = async (path: string, extra: Record<string, string> = {}) =>
+    worker.fetch(
+      new Request(`https://analytics.example${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${env.DASHBOARD_KEY}` },
+      }),
+      { ...env, ...extra },
+      createExecutionContext(),
+    );
+
+  it("/v1/rollup?day= refills the page archive as well as the totals", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) =>
+      new Response(JSON.stringify({
+        data: String(init?.body).includes("GROUP BY source, platform")
+          ? [{ source: "life2film", platform: "web", events: 7, page_views: 5, people_seen: 3, engaged: 1, bot_events: 0, max_sample: 1 }]
+          : [{ source: "life2film", key: "/", page_views: 5, engaged: 1 }],
+      })),
+    ));
+    const res = await run("/v1/rollup?day=2026-12-01");
+    expect(await res.json()).toMatchObject({ day: "2026-12-01", sources: 1, pages: { day: "2026-12-01", rows: 1 } });
+    const { results } = await env.STORES.prepare("SELECT day, path, page_views FROM page_daily WHERE provider = 'own'").all();
+    expect(results).toEqual([{ day: "2026-12-01", path: "/", page_views: 5 }]);
   });
 });

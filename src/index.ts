@@ -643,9 +643,15 @@ app.post("/v1/ga/sync", async (c) => {
 /** YouTube сейчас. `?from=YYYY-MM-DD` — добрать окно руками; без него джоб сам решает, откуда. */
 app.post("/v1/youtube/sync", async (c) => c.json(await syncYoutube(c.env, Date.now(), c.req.query("from"))));
 
-/** Свернуть сутки сейчас. `?day=YYYY-MM-DD` — для добора пропущенных дней, пока они живы. */
+/**
+ * Свернуть сутки сейчас: итоги и страницы, как ночью. `?day=YYYY-MM-DD` — для добора пропущенных
+ * дней, пока они живы.
+ */
 app.post("/v1/rollup", async (c) => {
-  return c.json(await rollupDay(c.env, Date.now(), c.req.query("day")));
+  const now = Date.now();
+  const day = c.req.query("day");
+  const [totals, pages] = await Promise.all([rollupDay(c.env, now, day), rollupPages(c.env, now, day)]);
+  return c.json({ ...totals, pages });
 });
 
 app.post("/v1/stores/sync", async (c) => {
