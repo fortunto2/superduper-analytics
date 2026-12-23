@@ -29,6 +29,14 @@
     { "binding": "EVENTS", "dataset": "superduper_events" }
   ],
 
+  // The open door's turnstile: batches one address may post to /e. The app package sends five
+  // events or two seconds' worth at a time and the web counter about the same, so ten in ten
+  // seconds is above one device. Approximate and per Cloudflare location, by design of the API.
+  // `namespace_id` is unique across the account: 1001-1004 are Mailroom's, 2101 the forms'.
+  "ratelimits": [
+    { "name": "INGEST_LIMIT", "namespace_id": "2201", "simple": { "limit": 10, "period": 10 } }
+  ],
+
   // What the stores report about themselves: installs, product page views, money. NOT Analytics
   // Engine, and the reason is the whole design. AE samples — every aggregate there needs
   // `sum(_sample_interval)` weighting — while Apple hands over exact daily totals that were

@@ -73,6 +73,20 @@ export function isInternal(list: string | undefined, ip: string | undefined): bo
   return list.split(",").some((entry) => entry.trim() === ip);
 }
 
+/** The one address every Worker's cross-zone fetch arrives from, whoever owns the Worker. */
+const WORKERS_EGRESS_IP = "2a06:98c0:3600::103";
+
+/**
+ * Whose allowance a batch on /e spends: the address it came from. Our sites' servers all arrive
+ * from the one Workers address, so there the zone in `cf-worker` (set by Cloudflare on every
+ * Worker subrequest) tells them apart; otherwise one busy site, or a stranger's Worker, would
+ * spend the allowance of them all. From any other address that header is only a claim: ignored.
+ */
+function senderKey(c: Context<{ Bindings: Bindings }>): string | undefined {
+  const ip = c.req.header("cf-connecting-ip");
+  return ip === WORKERS_EGRESS_IP ? `${ip} ${c.req.header("cf-worker") ?? ""}` : ip;
+}
+
 /** A week is the question that gets asked; anything else is an explicit `?days=`. */
 const DEFAULT_WINDOW_DAYS = 7;
 
@@ -396,6 +410,14 @@ app.post("/e", async (c) => {
   const declared = Number(c.req.header("content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) {
     return c.json({ error: "body_too_large", limit: MAX_BODY_BYTES }, 413);
+  }
+
+  // Before the parse, so a flood costs no CPU. No address (local dev, replays) means no limit,
+  // and a limiter that fails lets the batch in: losing real events is worse than a few fake ones.
+  const sender = senderKey(c);
+  if (sender !== undefined) {
+    const { success } = await c.env.INGEST_LIMIT.limit({ key: sender }).catch(() => ({ success: true }));
+    if (!success) return c.json({ error: "rate_limited" }, 429);
   }
 
   // Read as text and parse by hand rather than c.req.json(): navigator.sendBeacon sends

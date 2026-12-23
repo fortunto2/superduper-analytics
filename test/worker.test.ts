@@ -95,6 +95,57 @@ describe("POST /e", () => {
     }
   });
 
+  describe("the per-sender limit", () => {
+    // What the app package sends: a coalesced burst of five events with one install's id.
+    const iosBatch = batch(
+      ...["app_launched", "import_started", "import_finished", "render_started", "render_finished"].map((name) => ({
+        source: "life2film",
+        platform: "ios",
+        name,
+        anon: "5b0c2a5e-6f0e-4b7a-9d53-0f6f3c1f7a11",
+        version: "1.0",
+      })),
+    );
+    const send = (headers: Record<string, string>) => post(iosBatch, { headers });
+
+    // The local limiter counts in fixed ten-second slots; do not start at the end of one.
+    beforeEach(async () => {
+      const left = 10_000 - (Date.now() % 10_000);
+      if (left < 3_000) await new Promise((r) => setTimeout(r, left + 50));
+    });
+
+    it("refuses the 11th batch in a window, writes nothing for it, and spares other addresses", async () => {
+      const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
+      try {
+        for (let i = 0; i < 10; i++) {
+          expect((await send({ "cf-connecting-ip": "198.51.100.1" })).status).toBe(204);
+        }
+        expect(spy).toHaveBeenCalledTimes(50);
+        // cf-worker from an ordinary address is a claim, not a way to a fresh allowance.
+        const over = await send({ "cf-connecting-ip": "198.51.100.1", "cf-worker": "example.com" });
+        expect(over.status).toBe(429);
+        expect(await over.json()).toEqual({ error: "rate_limited" });
+        expect(spy).toHaveBeenCalledTimes(50);
+
+        expect((await send({ "cf-connecting-ip": "198.51.100.2" })).status).toBe(204);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("counts each site's server apart, though all Workers share one address", async () => {
+      const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
+      const from = (zone: string) => send({ "cf-connecting-ip": "2a06:98c0:3600::103", "cf-worker": zone });
+      try {
+        for (let i = 0; i < 10; i++) expect((await from("life2film.com")).status).toBe(204);
+        expect((await from("life2film.com")).status).toBe(429);
+        expect((await from("rustman.org")).status).toBe(204);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
   it("writes nothing at all when the batch is refused", async () => {
     const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
     try {

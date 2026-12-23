@@ -150,6 +150,12 @@ Two things close it, and neither exists yet:
 - **Apps** — a per-app write key in `Authorization: Bearer`, derived and installed as a Worker
   secret by `make sync`. Apps have no origin, so this is the only lever they have.
 
+What does stand at the door: `email_*` outcomes are refused on `/e` (only the signed Mailroom
+hook reports them), and one address may post ten batches in ten seconds (`INGEST_LIMIT` in
+`wrangler.jsonc`), the next one is a 429. That bounds a flood, it does not authenticate: a single
+batch inside the limit can still carry 250 events under invented install ids. Many people behind
+one address share the allowance, and nothing retries a refused batch.
+
 Until both land, treat the numbers as indicative rather than evidential.
 
 ## The blob positions are a wire format
