@@ -124,6 +124,14 @@ describe("when the store refuses", () => {
   });
 });
 
+it("retention says who is in D1/D3/D7, and does not promise that counters of different ages compare", async () => {
+  stub();
+  const text = (await call("retention", { days: 28 })).content[0]?.text;
+  expect(text).toContain("first seen inside this window whose day N is already over");
+  expect(text).toContain("already seen before the window is not a new one");
+  expect(text).not.toContain("counters of different ages compare");
+});
+
 describe("text a visitor sent is marked as such", () => {
   const OPEN = "<untrusted-visitor-input>";
   const CLOSE = "</untrusted-visitor-input>";
