@@ -142,6 +142,20 @@ describe("buildOpenReport with Cloudflare partly down", () => {
     expect(report.ai_agents).toBeUndefined();
   });
 
+  it("draws the daily chart from browser events without bots, as the page says it does", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (!url.includes("/analytics_engine/sql")) return new Response("denied", { status: 403 });
+      asked.push(String(init?.body));
+      return sql();
+    }));
+    await buildOpenReport(env, 7, Date.UTC(2026, 9, 17, 4));
+    const daily = asked.filter((q) => q.includes("GROUP BY day, source"));
+    expect(daily).toHaveLength(1);
+    expect(daily[0]).toContain("blob9 != 'bot'");
+    expect(daily[0]).toContain("blob2 = 'web'");
+  });
+
   it("marks the agent total as a floor and blanks the product whose zone failed", async () => {
     const zones = [{ id: "v", name: "visayes.app" }, { id: "l", name: "life2film.com" }];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {

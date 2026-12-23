@@ -108,7 +108,8 @@ export type OpenReport = {
   products: OpenProduct[];
   /**
    * События по дням и по продуктам — ровно для графика. Только опубликованные продукты: это
-   * тот же список, что в таблице, и ни строкой больше.
+   * тот же список, что в таблице, и ни строкой больше. Web only and bots excluded, like the
+   * table above it.
    */
   daily: { day: string; source: string; events: number }[];
   /** Absent when Cloudflare could not be read — the page then simply omits the block. */
@@ -131,7 +132,7 @@ export async function buildOpenReport(
   };
   if (published.length === 0) return report;
 
-  const stats = await fetchStats(env, days);
+  const stats = await fetchStats(env, days, "web-humans");
   if (!stats.ok) return report;
   report.sampled = stats.stats.sampling_active;
 

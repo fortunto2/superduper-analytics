@@ -218,8 +218,16 @@ export function parseRows(payload: unknown): SourceTotal[] {
   });
 }
 
-/** Events per day, for the trend line. Same weighting rule as everything else. */
-export function buildDailyQuery(dataset: string, days: number): string {
+/** Which events the trend line counts: everything received, or browser events without bots. */
+export type DailyScope = "all" | "web-humans";
+
+/**
+ * Events per day, for the trend line. Same weighting rule as everything else.
+ *
+ * The dashboard draws `all`, bots included on purpose. The public /open page says its numbers
+ * are browser visits with bots excluded, so its line is `web-humans`.
+ */
+export function buildDailyQuery(dataset: string, days: number, scope: DailyScope = "all"): string {
   assertWindowDays(days);
   return [
     "SELECT",
@@ -228,6 +236,7 @@ export function buildDailyQuery(dataset: string, days: number): string {
     "  sum(_sample_interval) AS events",
     `FROM ${dataset}`,
     `WHERE timestamp > NOW() - INTERVAL '${days}' DAY`,
+    ...(scope === "web-humans" ? ["  AND blob9 != 'bot' AND blob2 = 'web'"] : []),
     "GROUP BY day, source",
     "ORDER BY day",
     "FORMAT JSON",
@@ -555,6 +564,7 @@ export function refuseRead(
 export async function fetchStats(
   env: StatsEnv,
   days: number,
+  dailyScope: DailyScope = "all",
   /**
    * `partial` is true when a secondary query failed and its section came back empty. It is
    * beside the payload, not in it: the consumer sees the same shape as ever, and the edge
@@ -605,7 +615,7 @@ export async function fetchStats(
   // бы бюджет на числе, которое не изменилось.
   const [totals, daily, campaigns, referrers, pages, countries, goals] = await Promise.all([
     ask(buildQuery(env.DATASET, days)),
-    ask(buildDailyQuery(env.DATASET, days)),
+    ask(buildDailyQuery(env.DATASET, days, dailyScope)),
     ask(buildCampaignQuery(env.DATASET, days)),
     ask(buildReferrerQuery(env.DATASET, days)),
     ask(buildPagesQuery(env.DATASET, days)),
