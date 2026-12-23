@@ -6,7 +6,7 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import schemaSql from "../db/schema.sql?raw";
-import { findSilent, readOwnHistory, rollupDay, rollupPages } from "../src/rollup";
+import { buildPageArchiveQuery, findSilent, readOwnHistory, readPageHistory, rollupDay, rollupPages } from "../src/rollup";
 import { RETENTION_DAYS } from "../src/schema";
 import { buildPagesQuery, buildQuery } from "../src/stats";
 import { parseSalesReport, rowsSalesWrites } from "../src/stores/appstore";
@@ -425,5 +425,41 @@ describe("a night the rollup missed", () => {
     await rollupDay({ ...ae, STORES: env.STORES }, NEXT, "2026-11-19");
     expect(fetched).toHaveBeenCalledTimes(1);
     expect(await days("own_daily")).toEqual(["2026-11-19"]);
+  });
+
+  it("does not let 1001 pages of one site push another site's only page out of the archive", async () => {
+    const crawled = Array.from({ length: 1001 }, (_, i) => ({ source: "miralinka", key: `/p${i}`, page_views: 5, engaged: 0 }));
+    const store = [...crawled, { source: "rustman", key: "/", page_views: 1, engaged: 0 }];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const skipped = [...String(init?.body).matchAll(/blob1 != '([^']+)'/g)].map((m) => m[1]);
+      return new Response(JSON.stringify({ data: store.filter((r) => !skipped.includes(r.source)).slice(0, 1000) }));
+    }));
+    const result = await rollupPages({ ...ae, STORES: env.STORES }, NEXT, "2026-11-19");
+    expect(result).toEqual({ day: "2026-11-19", rows: 1001, note: "page list cut for miralinka" });
+    const { results } = await env.STORES.prepare("SELECT path FROM page_daily WHERE source = 'rustman'").all();
+    expect(results).toEqual([{ path: "/" }]);
+  });
+
+  it("lets nothing but a day and source ids into the archive query", () => {
+    expect(() => buildPageArchiveQuery("events", "2026-11-19' OR '1'='1", [])).toThrow(/YYYY-MM-DD/);
+    expect(() => buildPageArchiveQuery("events", "2026-11-19", ["x' OR '1'='1"])).toThrow(/source id/);
+  });
+
+  it("draws our own history from the day's total, and from the page list only where there is none", async () => {
+    await env.STORES.exec(
+      "INSERT INTO own_daily (day,source,platform,metric,value,sampled,rolled) VALUES ('2026-11-19','miralinka','web','page_views',5005,0,1);",
+    );
+    for (const [day, provider, views] of [["2026-11-18", "own", 7], ["2026-11-19", "own", 5000], ["2026-11-19", "ga4", 4900]] as const) {
+      await env.STORES.exec(
+        `INSERT INTO page_daily (day,source,provider,path,page_views,engaged,rolled) VALUES ('${day}','miralinka','${provider}','/',${views},0,1);`,
+      );
+    }
+    const history = await readPageHistory(env.STORES, "2026-11-01", "2026-11-30");
+    expect(history).toHaveLength(3);
+    expect(history).toEqual(expect.arrayContaining([
+      { day: "2026-11-18", source: "miralinka", provider: "own", page_views: 7 },
+      { day: "2026-11-19", source: "miralinka", provider: "own", page_views: 5005 },
+      { day: "2026-11-19", source: "miralinka", provider: "ga4", page_views: 4900 },
+    ]));
   });
 });

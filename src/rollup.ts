@@ -17,16 +17,74 @@
  * the failure mode of this whole project — a counter removed by a redeploy in a repository
  * nobody is watching — and until now the only way to notice was to look.
  */
-import { askSql, buildPagesQuery, buildQuery, parseBreakdown, parseRows, type StatsEnv } from "./stats";
+import { askSql, buildQuery, parseBreakdown, parseRows, sqlRows, type Breakdown, type StatsEnv } from "./stats";
 import { writeSync } from "./stores/db";
 import { dayBefore, daysBetween, utcDay } from "./stores/schema";
 
 /**
- * Сколько страниц архивируется за сутки. Тысяча против шестидесяти на экране: у самого крупного
- * сайта 3758 страниц за год, но в один день столько не читают, а хвост из «одна страница — один
- * просмотр» стоит места и ничего не отвечает.
+ * Сколько страниц одного сайта архивируется за сутки. Тысяча против шестидесяти на экране: у
+ * самого крупного сайта 3758 страниц за год, но в один день столько не читают, а хвост из «одна
+ * страница — один просмотр» стоит места и ничего не отвечает.
  */
 const PAGE_ARCHIVE_LIMIT = 1000;
+
+/** Sites that may each fill a whole page list in one day before the archive gives up on it. */
+const PAGE_ARCHIVE_ROUNDS = 10;
+
+/**
+ * Pages of one day, without the sites in `skip`. `event` and `blob9` as in `buildPagesQuery`,
+ * which draws the screen; the archive differs in one thing, that it can leave a site out.
+ */
+export function buildPageArchiveQuery(dataset: string, day: string, skip: readonly string[]): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error(`day must be YYYY-MM-DD, got ${day}`);
+  const bad = skip.find((source) => !/^[\w-]+$/.test(source));
+  if (bad !== undefined) throw new Error(`not a source id: ${bad}`);
+  return [
+    "SELECT",
+    "  blob1 AS source,",
+    "  blob4 AS key,",
+    "  sum(if(blob3 = 'page_viewed', _sample_interval, 0)) AS page_views,",
+    "  sum(if(blob3 = 'page_engaged', _sample_interval, 0)) AS engaged",
+    `FROM ${dataset}`,
+    `WHERE toDate(timestamp) = '${day}' AND blob9 != 'bot' AND blob4 != ''`,
+    ...skip.map((source) => `  AND blob1 != '${source}'`),
+    "GROUP BY source, key",
+    "ORDER BY page_views DESC",
+    `LIMIT ${PAGE_ARCHIVE_LIMIT}`,
+    "FORMAT JSON",
+  ].join("\n");
+}
+
+/**
+ * Every site's pages for a day, even when one site fills the list.
+ *
+ * The limit is on the whole answer, so until 24 Dec 2026 a crawl of one site pushed the others
+ * out of the only copy that outlives Analytics Engine. When an answer comes back full, the site
+ * with the most rows keeps what it got and the rest are asked again without it. An ordinary day
+ * is one query, where a query per site would be twenty every night for a case that is rare.
+ */
+async function askPages(env: StatsEnv, day: string): Promise<{ rows: Breakdown[]; cut: string[] }> {
+  const rows: Breakdown[] = [];
+  const cut: string[] = [];
+  for (let round = 0; round < PAGE_ARCHIVE_ROUNDS; round += 1) {
+    const response = await askSql(env, buildPageArchiveQuery(env.DATASET, day, cut));
+    if (!response.ok) throw new Error(`sql ${response.status}`);
+    const payload: unknown = await response.json();
+    const answer = parseBreakdown(payload);
+    // Counted before parseBreakdown, which drops rows with neither a view nor an engagement.
+    if (sqlRows(payload).length < PAGE_ARCHIVE_LIMIT) return { rows: [...rows, ...answer], cut };
+
+    const perSite = new Map<string, number>();
+    for (const row of sqlRows(payload)) {
+      const source = String(row.source ?? "");
+      perSite.set(source, (perSite.get(source) ?? 0) + 1);
+    }
+    const heaviest = [...perSite].sort((a, b) => b[1] - a[1])[0]![0];
+    rows.push(...answer.filter((row) => row.source === heaviest));
+    cut.push(heaviest);
+  }
+  throw new Error(`page list still full without ${cut.join(", ")}`);
+}
 
 /** How far back a nightly run looks for days it never wrote, and how many of them it takes at once. */
 const CATCH_UP_WINDOW_DAYS = 14;
@@ -181,15 +239,14 @@ export async function rollupPages(
 }
 
 async function rollDayPages(env: StatsEnv, db: D1Database, now: number, day: string): Promise<DayResult> {
-  // Потолок, а не верхушка: LIMIT по умолчанию 60 — это про экран. В архив должны попасть
-  // все страницы всех сайтов за день, иначе тихий сайт исчезает из истории безвозвратно.
-  let rows;
+  let rows: Breakdown[];
+  let cut: string[];
   try {
-    const response = await askSql(env, buildPagesQuery(env.DATASET, { day }, PAGE_ARCHIVE_LIMIT));
-    if (!response.ok) return { day, rows: 0, note: `sql ${response.status}`, failed: true };
-    rows = parseBreakdown(await response.json());
+    ({ rows, cut } = await askPages(env, day));
   } catch (error) {
-    return { day, rows: 0, note: String(error), failed: true };
+    // Nothing is written, not even the sites already read: a day half in the archive would look
+    // held, and no later night would come back for it.
+    return { day, rows: 0, note: error instanceof Error ? error.message : String(error), failed: true };
   }
   if (rows.length === 0) return { day, rows: 0, note: "no pages" };
 
@@ -202,7 +259,7 @@ async function rollDayPages(env: StatsEnv, db: D1Database, now: number, day: str
   await db.batch(
     rows.map((r) => statement.bind(day, r.source, r.key, r.page_views, r.engaged, now)),
   );
-  return { day, rows: rows.length };
+  return { day, rows: rows.length, ...(cut.length > 0 ? { note: `page list cut for ${cut.join(", ")}` } : {}) };
 }
 
 /** Строка архива страниц: чей счётчик, какой день, сколько просмотров. */
@@ -213,6 +270,9 @@ export type PageHistoryRow = { day: string; source: string; provider: string; pa
  *
  * Свёрнуто по дням и продуктам, а не по страницам: панель отвечает на «сколько читали», а не
  * «что читали», и тысяча строк на день ради суммы — это лишняя работа для D1 и для браузера.
+ *
+ * Our own total comes from `own_daily`, which counted the whole day; a sum of `page_daily` is a
+ * sum of a list with a limit. The page list still answers for a day `own_daily` does not hold.
  */
 export async function readPageHistory(
   db: D1Database,
@@ -221,9 +281,16 @@ export async function readPageHistory(
 ): Promise<PageHistoryRow[]> {
   const { results } = await db
     .prepare(
-      `SELECT day, source, provider, SUM(page_views) AS page_views
-         FROM page_daily
-        WHERE day >= ? AND day <= ?
+      `SELECT day, source, 'own' AS provider, value AS page_views
+         FROM own_daily
+        WHERE day >= ?1 AND day <= ?2 AND platform = 'web' AND metric = 'page_views' AND value > 0
+        UNION ALL
+       SELECT day, source, provider, SUM(page_views) AS page_views
+         FROM page_daily AS p
+        WHERE day >= ?1 AND day <= ?2
+          AND NOT (provider = 'own' AND EXISTS (
+                SELECT 1 FROM own_daily AS o
+                 WHERE o.day = p.day AND o.source = p.source AND o.platform = 'web' AND o.metric = 'page_views'))
      GROUP BY day, source, provider
      ORDER BY day`,
     )
