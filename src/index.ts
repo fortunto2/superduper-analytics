@@ -19,7 +19,7 @@ import { DASHBOARD } from "./dashboard";
 import { edgeBotReason, HOOK_ONLY_NAMES, ingest, uaKind } from "./ingest";
 import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mailroom";
 import { isRegisteredOrigin } from "./registry";
-import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS } from "./open";
+import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS, type OpenReport } from "./open";
 import { handleMcp } from "./mcp";
 import { goEvent, goTarget } from "./go";
 import { optOutPage } from "./me";
@@ -276,10 +276,13 @@ app.get("/open", (c) => {
 
 app.get("/open.json", (c) =>
   throughCache(c, "public", async () => {
-    const response = c.json(await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now()));
+    // AI-NOTE: `unavailable` joins OpenReport with fix/E-report-queries; drop the `&` once merged.
+    const report: OpenReport & { unavailable?: true } = await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now());
+    const response = c.json(report);
     // Anyone may read it — that is the point — so anyone may fetch it from their own page too.
     response.headers.set("access-control-allow-origin", "*");
-    return { response, seconds: OPEN_CACHE_SECONDS };
+    // A refused store is an answer to repeat for seconds, not for a quarter of an hour.
+    return { response, seconds: report.unavailable ? PARTIAL_CACHE_SECONDS : OPEN_CACHE_SECONDS };
   }),
 );
 

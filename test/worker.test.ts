@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import mailroomSource from "../src/hooks/mailroom.ts?raw";
 import schemaSql from "../db/schema.sql?raw";
 import worker from "../src/index";
+import * as open from "../src/open";
 
 const INGEST = "https://analytics.example/e";
 
@@ -249,6 +250,27 @@ describe("the edge cache in front of every keyed read", () => {
       expect(upstream.mock.calls.length).toBe(asked);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("/open.json when the store refused", () => {
+  // The refusal is handed in as the report states it: what makes a report say `unavailable` is
+  // open.ts's business (test/open.test.ts), how long the answer is kept is the route's.
+  const empty = { window_days: 30, generated_at: "", source: "own-counter" as const, sampled: false, products: [], daily: [] };
+
+  // A host each, because the cached copy of one must not answer the other.
+  it.each([
+    ["down.example", { ...empty, unavailable: true as const }, "public, max-age=15"],
+    ["up.example", empty, "public, max-age=900"],
+  ])("%s: the answer is kept as long as it is worth", async (host, report, expected) => {
+    const spy = vi.spyOn(open, "buildOpenReport").mockResolvedValue(report);
+    try {
+      const res = await SELF.fetch(`https://${host}/open.json`);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(res.headers.get("cache-control")).toBe(expected);
+    } finally {
+      spy.mockRestore();
     }
   });
 });
