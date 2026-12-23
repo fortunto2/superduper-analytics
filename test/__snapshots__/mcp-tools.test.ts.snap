@@ -124,7 +124,7 @@ exports[`every tool, word for word > retention {"days":30} > text 1`] = `
 "Last 30 day(s), apps only.
 Earliest app event in this window: 2026-11-20. A rate covering fewer days than the window asked for is still honest — the window just contains less than it says.
 
-- life2film (ios) — 2 reporting installs since 2026-11-20, 1 of 1 mature came back on another day (100%), 2 active in the last week, 28.5 events per install, median 2 active day(s), D1 0% (0/2), D3 0% (0/1), D7 0% (0/1), 1 too new to ask — SAMPLED, installs is a floor
+- life2film (ios) — 2 reporting installs since 2026-11-20, 1 of 1 mature came back on another day (100%), 2 active in the last week, 28.5 events per install, median 2 active day(s), D1 0% (0/1), D3 0% (0/1), D7 0% (0/1), 1 too new to ask — SAMPLED, installs is a floor
 
 D1/D3/D7 = came back on exactly that day after the first one, counted only among installs old enough to have reached it — which is why the denominators differ and why a young counter shows n/a rather than zero. Unlike the overall rate, these do not grow with the window, so two products with counters of different ages compare.
 Returned = the same install was active on more than one calendar day. Installs first seen within the last two days are excluded from the rate: they have not had the chance to return, and leaving them in makes a growing app look like a leaking one.

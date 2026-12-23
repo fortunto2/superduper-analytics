@@ -18,8 +18,13 @@
  * могла вернуться на другой день, и её место в знаменателе занижает долю возвратов ровно тем
  * сильнее, чем быстрее продукт растёт. Такие установки считаются отдельно (`too_new`) и в долю
  * не входят. Это то, чем честная метрика отличается от той, что красиво падает на релизе.
+ *
+ * The third rule is about who is new. "First day" can only mean the first day we READ, so a read
+ * cut at the asked window turns every loyal old install into a new one that came back on D1, D3
+ * and D7. The read is therefore always the whole hot store, and the window only selects from it.
  */
 import { DAY_MS, dayBefore, utcDay } from "./days";
+import { RETENTION_DAYS } from "./schema";
 import {
   askSql,
   assertWindowDays,
@@ -29,6 +34,13 @@ import {
   type StatsEnv,
   type StatsFailure,
 } from "./stats";
+
+/**
+ * Days at the start of the read that can prove an install old but never prove it new: one first
+ * seen there may simply have been silent for a while before the store's memory begins. 28 days
+ * also catches the person who opens the app once a month.
+ */
+export const LEAD_IN_DAYS = 28;
 
 /**
  * Сколько суток установка должна прожить, прежде чем её можно спрашивать «вернулась ли».
@@ -86,8 +98,10 @@ export type InstallRow = {
   anon: string;
   /** Все сутки с событиями. Именно множество, а не счётчик — см. `InstallDay`. */
   days: Set<string>;
+  /** First day in the whole read, which may be long before the asked window. */
   first_day: string;
   last_day: string;
+  /** Events inside the asked window only: the lead-in must not inflate events per install. */
   events: number;
   max_sample: number;
 };
@@ -111,6 +125,8 @@ export type RetentionRow = {
   first_report_day: string;
   /**
    * Из них зрелых — тех, кто прожил `MATURITY_DAYS` и мог вернуться. Знаменатель доли.
+   * New installs only (see `LEAD_IN_DAYS`), so `installs - mature - too_new` is how many of the
+   * reporting installs are old, or too close to the start of the read to be proven new.
    */
   mature: number;
   /** Зрелых установок, у которых события были больше чем в один день. */
@@ -133,7 +149,7 @@ export type RetentionRow = {
    * нельзя. D1 привязан к возрасту установки, а не к окну, поэтому сравним всегда.
    *
    * Знаменатель у каждого свой: спросить «вернулся ли на седьмой день» можно только у той
-   * установки, которой уже есть семь дней. Отсюда `eligible` в каждой строке — без него D7
+   * установки, у которой седьмой день уже закончился. Отсюда `eligible` в каждой строке — без него D7
    * выглядел бы нулевым просто потому, что счётчик поставили в прошлый вторник.
    */
   cohorts: DayCohort[];
@@ -146,7 +162,7 @@ export type RetentionRow = {
 export type DayCohort = {
   /** Через сколько суток после первого дня смотрим. */
   day: number;
-  /** Установок, доживших до этого дня, — знаменатель. */
+  /** New installs whose day N is over, not merely begun — the denominator. */
   eligible: number;
   returned: number;
   /** `returned / eligible`. `null`, когда спрашивать ещё некого. */
@@ -224,12 +240,23 @@ export function parseInstallDays(payload: unknown): InstallDay[] {
   }));
 }
 
-/** Дни → установки. Множество дней сохраняется целиком: из него считаются когорты. */
-export function foldInstalls(days: InstallDay[]): InstallRow[] {
+/** First UTC day of a window of `days` ending at `now`. */
+function windowStart(now: number, days: number): string {
+  return utcDay(now - days * DAY_MS);
+}
+
+/**
+ * Дни → установки. Множество дней сохраняется целиком: из него считаются когорты.
+ *
+ * `from` is the first day of the asked window. Earlier days stay in the set, because they are
+ * what proves an install old, but they add no events, and an install silent since is dropped.
+ */
+export function foldInstalls(days: InstallDay[], from: string): InstallRow[] {
   const byInstall = new Map<string, InstallRow>();
   for (const row of days) {
     const key = `${row.source} ${row.platform} ${row.anon}`;
     const seen = byInstall.get(key);
+    const events = row.day >= from ? row.events : 0;
     if (seen === undefined) {
       byInstall.set(key, {
         source: row.source,
@@ -238,7 +265,7 @@ export function foldInstalls(days: InstallDay[]): InstallRow[] {
         days: new Set([row.day]),
         first_day: row.day,
         last_day: row.day,
-        events: row.events,
+        events,
         max_sample: row.max_sample,
       });
       continue;
@@ -246,12 +273,23 @@ export function foldInstalls(days: InstallDay[]): InstallRow[] {
     seen.days.add(row.day);
     if (row.day < seen.first_day) seen.first_day = row.day;
     if (row.day > seen.last_day) seen.last_day = row.day;
-    seen.events += row.events;
+    seen.events += events;
     seen.max_sample = Math.max(seen.max_sample, row.max_sample);
   }
-  return [...byInstall.values()];
+  return [...byInstall.values()].filter((r) => r.last_day >= from);
 }
 
+
+/** Earliest day at or after `from` on which any of these installs reported. */
+function earliestDay(installs: InstallRow[], from: string): string | undefined {
+  let earliest: string | undefined;
+  for (const { days } of installs) {
+    for (const day of days) {
+      if (day >= from && (earliest === undefined || day < earliest)) earliest = day;
+    }
+  }
+  return earliest;
+}
 
 function median(values: number[]): number {
   if (values.length === 0) return 0;
@@ -267,8 +305,14 @@ function median(values: number[]): number {
  *
  * `now` приходит параметром, а не из часов: зрелость установки — это арифметика над датами, и
  * тест обязан уметь её проверить, не двигая системное время.
+ *
+ * `installs`, `active_now` and `events` describe every install active in the window. The return
+ * numbers describe only the NEW ones: first seen inside the window and past the lead-in.
  */
-export function summarize(installs: InstallRow[], now: number): RetentionRow[] {
+export function summarize(installs: InstallRow[], now: number, days: number): RetentionRow[] {
+  const from = windowStart(now, days);
+  const provable = windowStart(now, RETENTION_DAYS - LEAD_IN_DAYS);
+  const newFrom = from > provable ? from : provable;
   const cutoff = utcDay(now - MATURITY_DAYS * DAY_MS);
   const activeFrom = utcDay(now - ACTIVE_WINDOW_DAYS * DAY_MS);
   const today = utcDay(now);
@@ -284,27 +328,27 @@ export function summarize(installs: InstallRow[], now: number): RetentionRow[] {
   const out: RetentionRow[] = [];
   for (const [key, rows] of groups) {
     const [source = "", platform = ""] = key.split("\0");
+    const fresh = rows.filter((r) => r.first_day >= newFrom);
     // Зрелая — та, чей первый день не позже границы: у неё была хотя бы одна возможность вернуться.
-    const mature = rows.filter((r) => r.first_day <= cutoff);
+    const mature = fresh.filter((r) => r.first_day <= cutoff);
     const returned = mature.filter((r) => r.days.size > 1);
     const events = rows.reduce((sum, r) => sum + r.events, 0);
-    const firstDays = rows.map((r) => r.first_day).filter((d) => d !== "");
     out.push({
       source,
       platform,
       installs: rows.length,
-      first_report_day: firstDays.length > 0 ? firstDays.reduce((a, b) => (a < b ? a : b)) : "",
+      first_report_day: earliestDay(rows, from) ?? "",
       mature: mature.length,
       returned: returned.length,
       return_rate: mature.length > 0 ? returned.length / mature.length : null,
-      too_new: rows.length - mature.length,
+      too_new: fresh.length - mature.length,
       active_now: rows.filter((r) => r.last_day >= activeFrom).length,
       events_per_install: rows.length > 0 ? events / rows.length : 0,
       median_days_active: median(mature.map((r) => r.days.size)),
       cohorts: COHORT_DAYS.map((day) => {
-        // Спрашивать можно только тех, у кого этот день уже наступил. Остальные не «не
+        // Спрашивать можно только тех, у кого этот день уже закончился. Остальные не «не
         // вернулись» — их просто ещё не о чем спрашивать, и в знаменателе им не место.
-        const eligible = rows.filter((r) => dayBefore(r.first_day, -day) <= today);
+        const eligible = fresh.filter((r) => dayBefore(r.first_day, -day) < today);
         const returned = eligible.filter((r) => r.days.has(dayBefore(r.first_day, -day)));
         return {
           day,
@@ -329,21 +373,21 @@ export async function fetchRetention(
   const refused = refuseRead(env, days);
   if (refused !== undefined) return refused;
 
-  const response = await askSql(env, buildRetentionQuery(env.DATASET, days));
+  const response = await askSql(env, buildRetentionQuery(env.DATASET, RETENTION_DAYS));
   if (!response.ok) return sqlApiFailed(response);
 
   const rows = parseInstallDays(await response.json());
-  const installs = foldInstalls(rows);
-  const days_seen = installs.map((r) => r.first_day).filter((d) => d !== "");
+  const from = windowStart(now, days);
+  const installs = foldInstalls(rows, from);
   return {
     ok: true,
     retention: {
       window_days: days,
-      first_day_seen: days_seen.length > 0 ? days_seen.reduce((a, b) => (a < b ? a : b)) : undefined,
+      first_day_seen: earliestDay(installs, from),
       // Потолок теперь считается по СТРОКАМ, а не по установкам: строка — это установка-день,
       // и упереться в него можно раньше, чем установок станет столько же.
       truncated: rows.length >= MAX_INSTALLS,
-      rows: summarize(installs, now),
+      rows: summarize(installs, now, days),
     },
   };
 }

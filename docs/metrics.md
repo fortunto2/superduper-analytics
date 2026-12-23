@@ -122,7 +122,7 @@ life2film 1.14 показала 151 «установку» при 74 первы�
 шумного приложения сэмплирование не включалось ни разу. Пока это так, способ точен, а когда
 перестанет — ответ придёт с `max_sample > 1` в той же строке, а не молча.
 
-Два ограничения, которые он не скрывает:
+Ограничения, которые он не скрывает:
 
 - **«Установка» — это устройство, которое ОТЧИТАЛОСЬ.** UUID рождается на первом запуске
   сборки со счётчиком, а не при скачивании. В неделю раскатки все существующие пользователи
@@ -131,6 +131,12 @@ life2film 1.14 показала 151 «установку» при 74 первы�
 - **Свежую установку нельзя спрашивать про возврат.** Поставленная вчера физически не могла
   вернуться; такие лежат в `too_new` и в знаменатель не входят. Иначе всплеск новых
   пользователей читался бы как обвал удержания.
+- **An old install is not a new one.** The query always reads the whole 90 days and the asked
+  window only selects from them. An install enters `mature`, `returned`, the median and D1/D3/D7
+  only if its first day is inside the window and at least 28 days (`LEAD_IN_DAYS`) after the
+  start of the read, and day N counts only once it is over. Before this fix (written 2026-12-24)
+  an install from October that was still active entered a 28-day read as a new one that came
+  back, so a stored series steps on the day the fix is deployed.
 
 **Способ 2 — `days_since_install`, на случай сэмплирования.** День когорты считает клиент:
 приложение знает дату своей установки (оно же сгенерировало UUID) и шлёт `days_since_install`
