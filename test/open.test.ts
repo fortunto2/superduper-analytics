@@ -142,6 +142,22 @@ describe("buildOpenReport with Cloudflare partly down", () => {
     expect(report.ai_agents).toBeUndefined();
   });
 
+  it("says a failed store read is unavailable, in the report and on the page", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("upstream said no", { status: 503 })));
+    const report = await buildOpenReport(env, 7, Date.UTC(2026, 9, 17, 6));
+    expect(report).toMatchObject({ unavailable: true, products: [] });
+
+    // Run the page's own script on that answer: "nothing is published" would be a false claim.
+    const el = { textContent: "" };
+    const script = OPEN_PAGE.slice(OPEN_PAGE.lastIndexOf("<script>") + 8, OPEN_PAGE.lastIndexOf("</script>"));
+    new Function("document", "fetch", script)(
+      { getElementById: () => el },
+      async () => ({ json: async () => report }),
+    );
+    await vi.waitFor(() => expect(el.textContent).not.toBe(""));
+    expect(el.textContent).toBe("Numbers are temporarily unavailable.");
+  });
+
   it("draws the daily chart from browser events without bots, as the page says it does", async () => {
     const asked: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
