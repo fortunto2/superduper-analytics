@@ -8,6 +8,7 @@
  * Pure: rows in, findings out, no clock (today is an input) and no I/O. The CLI fetches.
  */
 import { DAY_MS, dayBefore } from "./days";
+import { METRICS } from "./stores/schema";
 
 export type TruthInput = {
   /** UTC day the check runs on, YYYY-MM-DD. */
@@ -20,7 +21,7 @@ export type TruthInput = {
   pages: { source: string; provider: string; views: number }[];
   /** Web people per site per day over the spike window. */
   people: { source: string; day: string; people: number }[];
-  /** Last day with App Store sales units per app (the account-level vendor report). */
+  /** Last day per app with a number only the account-level Sales report writes. */
   sales: { source: string; last: string }[];
 };
 
@@ -47,7 +48,11 @@ export function truthQueries(today: string): string[] {
        WHERE day BETWEEN '${day(9)}' AND '${day(3)}' GROUP BY source, provider`,
     `SELECT source, day, value AS people FROM own_daily
        WHERE platform = 'web' AND metric = 'people' AND day BETWEEN '${day(17)}' AND '${day(1)}'`,
-    `SELECT source, MAX(day) AS last FROM store_daily WHERE provider = 'appstore' AND value > 0 GROUP BY source`,
+    // In-app units and updates: App Analytics writes the other `appstore` metrics, and a report
+    // cannot witness its own silence (24 Dec 2026: its last row is never after its watermark, so
+    // no app could be stuck while any other was current).
+    `SELECT source, MAX(day) AS last FROM store_daily
+       WHERE provider = 'appstore' AND metric IN ('${METRICS.units}', '${METRICS.updates}') AND value > 0 GROUP BY source`,
   ];
 }
 
@@ -83,6 +88,10 @@ const COUNTER_MIN_VIEWS = 50;
 const SPIKE_RATIO = 3;
 const SPIKE_MIN_PEOPLE = 20;
 const SPIKE_RECENT_DAYS = 3;
+/** Dark for two whole days after people on ten of the fourteen before: not a quiet Tuesday. */
+const SILENT_DAYS = 2;
+const SILENT_WINDOW_DAYS = 14;
+const SILENT_MIN_DAYS = 10;
 
 const daysApart = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / DAY_MS;
 
@@ -140,6 +149,7 @@ export function truthFindings(input: TruthInput): Finding[] {
   // downloads (Caretta Friends, CurrencyPal, 10 Dec 2026: last sale 26 and 17 Nov, reports
   // through 28 and 29 Nov). The vendor sales report is the witness: it is account-level, so
   // when it is current and shows no unit for the app after `through`, there was nothing to report.
+  // It is a witness only where the Sales job runs; without it a quiet app does read as stuck.
   const lastSale = new Map(input.sales.map((s) => [s.source, s.last]));
   const salesCurrent = input.sales.some((s) => daysApart(s.last, input.today) <= STUCK_DAYS);
   const family = (provider: string) => provider.split("-")[0];
@@ -170,7 +180,17 @@ export function truthFindings(input: TruthInput): Finding[] {
   }
   for (const [source, v] of views) {
     if (v.own < COUNTER_MIN_VIEWS && v.ga4 < COUNTER_MIN_VIEWS) continue;
-    if (v.own === 0 || v.ga4 === 0) continue; // a site without GA4 has nothing to compare
+    // Only sites the registry says have two counters get here, so a zero is a dead counter, the
+    // worst case of this rule and not the absence of one. Its own words: the ratio is infinite.
+    if (v.own === 0 || v.ga4 === 0) {
+      const [dead, alive, seen] = v.own === 0 ? ["own", "ga4", v.ga4] : ["ga4", "own", v.own];
+      out.push({
+        rule: "two-counters",
+        subject: source,
+        detail: `${dead} counted nothing in a week where ${alive} saw ${seen} page views — that counter is gone or cut off`,
+      });
+      continue;
+    }
     const ratio = v.own / v.ga4;
     if (ratio <= COUNTER_RATIO && ratio >= 1 / COUNTER_RATIO) continue;
     out.push({
@@ -197,6 +217,25 @@ export function truthFindings(input: TruthInput): Finding[] {
     }
   }
 
+  // silent: a counter removed by a redeploy in a repository nobody watches is the main failure of
+  // this project, and most sites have no second counter to show it. Judged only on days when some
+  // site reported, or a failed rollup would call every site dead at once.
+  const counted = input.people.filter((p) => p.people > 0);
+  const quiet = Array.from({ length: SILENT_DAYS }, (_, i) => dayBefore(input.today, i + 1));
+  if (quiet.every((day) => counted.some((p) => p.day === day))) {
+    for (const source of bySite.keys()) {
+      const days = counted.filter((p) => p.source === source).map((p) => p.day).sort();
+      if (days.some((day) => quiet.includes(day))) continue;
+      const before = days.filter((day) => daysApart(day, input.today) <= SILENT_DAYS + SILENT_WINDOW_DAYS);
+      if (before.length < SILENT_MIN_DAYS) continue;
+      out.push({
+        rule: "silent",
+        subject: source,
+        detail: `nobody since ${before.at(-1)}, after people on ${before.length} of ${SILENT_WINDOW_DAYS} days — is the counter still on the page?`,
+      });
+    }
+  }
+
   return out;
 }
 
@@ -206,6 +245,7 @@ export function truthSummary(input: TruthInput, findings: Finding[]): string {
   const sites = new Set([...input.search.map((s) => s.site), ...input.people.map((p) => p.source)]).size;
   return (
     `truth: ${sites} sites read, ${n("search-copy")} search copies, ${n("sync-error")} sync errors, ` +
-    `${n("sync-stuck")} stuck syncs, ${n("two-counters")} counter gaps, ${n("spike")} spikes`
+    `${n("sync-stuck")} stuck syncs, ${n("two-counters")} counter gaps, ${n("spike")} spikes, ` +
+    `${n("silent")} silent sites`
   );
 }

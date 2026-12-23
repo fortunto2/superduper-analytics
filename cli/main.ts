@@ -17,7 +17,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EdgeContext } from "../src/ingest";
-import { SITES } from "../src/registry.generated";
+import { gaSites } from "../src/ga/api";
 import { MAX_EVENTS_PER_REQUEST } from "../src/schema";
 import { utcDay } from "../src/days";
 import { truthFindings, truthInput, truthQueries, truthSummary } from "../src/truth";
@@ -206,7 +206,7 @@ function truth(): void {
     { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] },
   );
   const results = (JSON.parse(raw) as { results: unknown[] }[]).map((r) => r.results);
-  const withGa = new Set(SITES.filter((s) => s.ga !== "").map((s) => s.id as string));
+  const withGa = new Set(gaSites().map((s) => s.id));
   const input = truthInput(today, results, withGa);
   const findings = truthFindings(input);
   for (const f of findings) console.log(`${f.rule.padEnd(13)} ${f.subject}: ${f.detail}`);

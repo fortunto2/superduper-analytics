@@ -1,4 +1,7 @@
+import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import schemaSql from "../db/schema.sql?raw";
+import { writeRows } from "../src/stores/db";
 import { truthFindings, truthInput, truthQueries, truthSummary, type TruthInput } from "../src/truth";
 
 const clean: TruthInput = {
@@ -102,8 +105,30 @@ describe("does the data lie", () => {
     expect(at(260, 100)).toEqual(["two-counters"]);
     expect(at(40, 100)).toEqual(["two-counters"]);
     expect(at(190, 100)).toEqual([]);
-    // A site without GA4 is not a gap: there is nothing to compare against.
-    expect(at(500, 0)).toEqual([]);
+  });
+
+  it("calls a counter that saw nothing dead, in words and not as an infinite ratio", () => {
+    const at = (own: number, ga4: number) => truthFindings({
+      ...clean,
+      pages: [{ source: "s", provider: "own", views: own }, { source: "s", provider: "ga4", views: ga4 }],
+    });
+    // A site without GA4 never gets this far: truthInput keeps only sites that have both.
+    expect(at(0, 500)).toMatchObject([{ rule: "two-counters", subject: "s", detail: expect.stringMatching(/^own counted nothing .*500/) }]);
+    expect(at(500, 0)).toMatchObject([{ rule: "two-counters", subject: "s", detail: expect.stringMatching(/^ga4 counted nothing .*500/) }]);
+    expect(at(0, 40)).toEqual([]);
+  });
+
+  it("names a site that went dark after two weeks of visitors, and no other", () => {
+    const on = (source: string, ...days: string[]) => days.map((day) => ({ source, day, people: 5 }));
+    const october = Array.from({ length: 10 }, (_, i) => `2026-10-${20 + i}`);
+    const alive = on("life2film", ...october, "2026-11-02", "2026-11-03");
+    const run = (...people: TruthInput["people"]) => truthFindings({ ...clean, people });
+    expect(run(...alive, ...on("rustman", ...october))).toMatchObject([{ rule: "silent", subject: "rustman" }]);
+    // One quiet day, and a site that is quiet most days, are not a dead counter.
+    expect(run(...alive, ...on("rustman", ...october, "2026-11-02"))).toEqual([]);
+    expect(run(...alive, ...on("rustman", ...october.slice(0, 9)))).toEqual([]);
+    // Nobody reported anywhere: that is our rollup, not twenty dead sites.
+    expect(run(...on("rustman", ...october))).toEqual([]);
   });
 
   it("calls a burst of people a spike until someone looks (Lightpanda on airsignal.app)", () => {
@@ -118,7 +143,7 @@ describe("does the data lie", () => {
 
   it("ends on a line with a number for every rule, which is what the harness stamps", () => {
     expect(truthSummary(clean, [])).toBe(
-      "truth: 3 sites read, 0 search copies, 0 sync errors, 0 stuck syncs, 0 counter gaps, 0 spikes",
+      "truth: 3 sites read, 0 search copies, 0 sync errors, 0 stuck syncs, 0 counter gaps, 0 spikes, 0 silent sites",
     );
   });
 });
@@ -140,6 +165,29 @@ describe("what make truth asks D1", () => {
 
   it("refuses a day that is not a day — it is interpolated into SQL", () => {
     expect(() => truthQueries("2026-11-04' OR 1=1 --")).toThrow(/YYYY-MM-DD/);
+  });
+
+  it("does not let App Analytics witness its own silence: a stalled app beside a current one is stuck", async () => {
+    await env.STORES.exec("DROP TABLE IF EXISTS store_daily");
+    for (const statement of schemaSql.replace(/--[^\n]*/g, "").split(";")) {
+      const one = statement.trim();
+      if (one !== "") await env.STORES.exec(`${one.replace(/\s+/g, " ")};`);
+    }
+    const row = (source: string, day: string, metric: string) =>
+      ({ source, day, metric, provider: "appstore", campaign: "", country: "TR", value: 3 });
+    const syncs = [
+      { provider: "appstore-downloads", source: "live2play", through: "2026-10-08", ran: "2026-11-04", note: "" },
+      { provider: "appstore-downloads", source: "life2film", through: "2026-11-03", ran: "2026-11-04", note: "" },
+    ];
+    const findings = async () => {
+      const { results } = await env.STORES.prepare(sql[4]!).all();
+      return truthFindings(truthInput("2026-11-04", [[], syncs, [], [], results], new Set())).map((f) => f.subject);
+    };
+    await writeRows(env.STORES, [row("live2play", "2026-10-07", "installs"), row("life2film", "2026-11-02", "installs")], 1);
+    expect(await findings()).toEqual(["appstore-downloads live2play"]);
+    // The Sales report, once it runs, is somebody else and may vouch for a quiet app.
+    await writeRows(env.STORES, [row("live2play", "2026-10-07", "updates"), row("life2film", "2026-11-02", "units")], 1);
+    expect(await findings()).toEqual([]);
   });
 
   it("only compares counters on sites the registry says have two", () => {
