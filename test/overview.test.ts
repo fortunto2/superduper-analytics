@@ -131,9 +131,13 @@ describe("fetchOverview edge", () => {
 
 describe("isReporting", () => {
   it("counts a server-side counter by its events, a web site by its page views", () => {
-    expect(isReporting({ platform: "server", page_views: 0, events: 35 })).toBe(true);
-    expect(isReporting({ platform: "web", page_views: 0, events: 35 })).toBe(false);
-    expect(isReporting({ platform: "web", page_views: 4, events: 4 })).toBe(true);
-    expect(isReporting({ platform: "ios", page_views: 0, events: 99 })).toBe(false);
+    expect(isReporting({ source: "agentboard", platform: "server", page_views: 0, events: 35 })).toBe(true);
+    expect(isReporting({ source: "rustman", platform: "web", page_views: 0, events: 35 })).toBe(false);
+    expect(isReporting({ source: "rustman", platform: "web", page_views: 4, events: 4 })).toBe(true);
+    expect(isReporting({ source: "life2film", platform: "ios", page_views: 0, events: 99 })).toBe(false);
+  });
+
+  it("does not take webhooks and store taps for a counter: a site with only email_opened is dark", () => {
+    expect(isReporting({ source: "life2film", platform: "server", page_views: 0, events: 35 })).toBe(false);
   });
 });
