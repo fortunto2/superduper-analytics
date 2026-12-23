@@ -6,13 +6,92 @@
 import { describe, expect, it } from "vitest";
 import { DASHBOARD } from "../src/dashboard";
 
+const SCRIPT = DASHBOARD.slice(
+  DASHBOARD.lastIndexOf("<script>") + 8,
+  DASHBOARD.lastIndexOf("</script>"),
+);
+
+/** What /v1/overview answers when there is nothing to say; a test overrides what it is about. */
+const overview = (stats: object = {}, rest: object = {}) => ({
+  stats: {
+    window_days: 7,
+    total_events: 0,
+    total_bot_events: 0,
+    total_page_views: 0,
+    total_engaged: 0,
+    people_days: 0,
+    sampling_active: false,
+    sources: [],
+    daily: [],
+    ...stats,
+  },
+  coverage: [],
+  edge_available: false,
+  sites_total: 17,
+  sites_reporting: 0,
+  ...rest,
+});
+
+const source = (row: object = {}) => ({
+  source: "alpha",
+  platform: "web",
+  domain: "alpha.example",
+  url: "https://alpha.example/",
+  events: 10,
+  bot_events: 0,
+  page_views: 10,
+  engaged: 1,
+  people_seen: 5,
+  max_sample: 1,
+  ...row,
+});
+
+type StubNode = {
+  innerHTML: string;
+  click?: (event: unknown) => void;
+  addEventListener(type: string, fn: (event: unknown) => void): void;
+};
+
+/**
+ * Runs the shipped script against a stub page and returns the markup it put into #app. workerd
+ * has no DOM, so only what the script touches is stubbed; `days` goes through the same click
+ * handler the range buttons use.
+ */
+async function draw(body: object, { search = "", days = 7 } = {}): Promise<string> {
+  const nodes = new Map<string, StubNode>();
+  const node = (id: string): StubNode => {
+    const known = nodes.get(id);
+    if (known) return known;
+    const made: StubNode = {
+      innerHTML: "",
+      addEventListener(type, fn) {
+        if (type === "click") this.click = fn;
+      },
+    };
+    nodes.set(id, made);
+    return made;
+  };
+  const document = { getElementById: node, querySelector: node, querySelectorAll: () => [] };
+  const fetched = () => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+  new Function("document", "location", "fetch", SCRIPT)(document, { search }, fetched);
+  node(".range").click?.({ target: { closest: () => ({ dataset: { d: String(days) } }) } });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return node("app").innerHTML;
+}
+
+/** How many elements a real HTML parser finds, rather than what a substring search would guess. */
+async function count(html: string, selector: string): Promise<number> {
+  let found = 0;
+  await new HTMLRewriter()
+    .on(selector, { element: () => void found++ })
+    .transform(new Response(html))
+    .text();
+  return found;
+}
+
 describe("the dashboard's own script", () => {
   it("parses — it is a string, and a chart is the easiest place to break one", () => {
-    const js = DASHBOARD.slice(
-      DASHBOARD.lastIndexOf("<script>") + 8,
-      DASHBOARD.lastIndexOf("</script>"),
-    );
-    expect(() => new Function(js)).not.toThrow();
+    expect(() => new Function(SCRIPT)).not.toThrow();
   });
 
   it("has no backtick anywhere in the page it ships", () => {
@@ -27,5 +106,20 @@ describe("the dashboard's own script", () => {
     // wherever it lands and the next one collides with it.
     expect(DASHBOARD).toContain("SERIES_CAP=8");
     expect(DASHBOARD).toContain("__other");
+  });
+});
+
+describe("links built from data", () => {
+  it("keep a quote in a path or an address inside the href", async () => {
+    // Anyone can post a page view, and the path is stored as sent. Unescaped in the href, this
+    // one closed the attribute and ran in the session of whoever opened the dashboard.
+    const html = await draw(
+      overview({
+        sources: [source(), source({ source: "beta", url: 'https://beta.example/"><img src=y>' })],
+        pages: [{ source: "alpha", key: '/"><img src=x onerror=1>', page_views: 3, engaged: 0 }],
+      }),
+    );
+    expect(await count(html, "img")).toBe(0);
+    expect(await count(html, "a.golink")).toBe(3);
   });
 });

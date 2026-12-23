@@ -188,14 +188,14 @@ var label=function(src){ return SITE_NAME[src]||src };
 // A source name links to its own site. No address, no link: an app has no site, and a link to
 // nowhere is worse than plain text.
 var goLink=function(src,label){var u=SITE_URL[src];
-  return u?'<a href="'+u+'" target="_blank" rel="noopener" class="golink">'+esc(label)+'</a>':esc(label)};
+  return u?'<a href="'+esc(u)+'" target="_blank" rel="noopener" class="golink">'+esc(label)+'</a>':esc(label)};
 // A path links to the page, but only when exactly one source has it: "/" and "/about" live on
 // every site, and guessing which was meant would send you to the wrong one.
 var pageLink=function(srcs,path){
   if(srcs.length!==1||String(path).charAt(0)!=='/') return esc(path);
   var u=SITE_URL[srcs[0]]; if(!u) return esc(path);
   var base=u.charAt(u.length-1)==='/'?u.slice(0,-1):u;
-  return '<a href="'+base+path+'" target="_blank" rel="noopener" class="golink">'+esc(path)+'</a>'};
+  return '<a href="'+esc(base+path)+'" target="_blank" rel="noopener" class="golink">'+esc(path)+'</a>'};
 var GSC=function(url){
   return 'https://search.google.com/search-console/performance/search-analytics?resource_id='+
     // Без регулярки: обратный слэш в шаблонной строке схлопывается и ломает её.
