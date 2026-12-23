@@ -16,7 +16,7 @@ import { MAX_WINDOW_DAYS } from "./days";
 import { deriveAnon } from "./anon";
 import { buildFeed } from "./feed";
 import { DASHBOARD } from "./dashboard";
-import { ingest } from "./ingest";
+import { edgeBotReason, ingest, uaKind } from "./ingest";
 import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mailroom";
 import { isRegisteredOrigin } from "./registry";
 import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS } from "./open";
@@ -364,10 +364,20 @@ app.get("/sda.js", (c) => {
 app.get("/go/:source/:ct", (c) => {
   const target = goTarget(c.req.param("source"), c.req.param("ct"));
   if (!target) return c.text("unknown app", 404);
-  if (!isInternal(c.env.INTERNAL_IPS, c.req.header("cf-connecting-ip"))) {
+  // Hono answers HEAD with this handler too, and nobody opens a link with a HEAD.
+  if (c.req.method === "GET" && !isInternal(c.env.INTERNAL_IPS, c.req.header("cf-connecting-ip"))) {
+    const userAgent = c.req.header("user-agent");
+    // A tap comes from a browser, so it is judged as one here: `server` events are not, and the
+    // preview fetchers and mail scanners that open every link were stored as people.
+    const auto =
+      uaKind("web", userAgent) === "bot" ||
+      edgeBotReason({
+        asn: c.req.raw.cf?.asn as number | undefined,
+        acceptLanguage: c.req.header("accept-language") ?? "",
+      }) !== undefined;
     const result = ingest(
-      { events: [goEvent(c.req.param("source"), target.ct)] },
-      { now: Date.now(), userAgent: c.req.header("user-agent"), country: c.req.header("cf-ipcountry") },
+      { events: [{ ...goEvent(c.req.param("source"), target.ct), auto }] },
+      { now: Date.now(), userAgent, country: c.req.header("cf-ipcountry") },
     );
     if (result.ok) writeEvents(c.env.EVENTS, result.events);
   }
