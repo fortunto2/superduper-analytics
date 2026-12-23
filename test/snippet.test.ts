@@ -96,6 +96,8 @@ function run(
     dataset?: Record<string, string>;
     /** sendBeacon refuses (iOS Safari on pagehide, a full queue): the snippet falls back to fetch. */
     beaconRefuses?: boolean;
+    /** What the browser hands over as document.referrer. */
+    referrer?: string;
   } = {},
 ) {
   const store = opts.storage === undefined ? new Map<string, string>() : opts.storage;
@@ -119,7 +121,7 @@ function run(
   const doc = {
     currentScript: viaCurrentScript ? scriptEl : null,
     querySelector: (sel: string) => (sel.includes("sda.js") ? scriptEl : null),
-    referrer: "https://news.ycombinator.com/item?id=1",
+    referrer: opts.referrer ?? "https://news.ycombinator.com/item?id=1",
     hidden: false,
     addEventListener: (type: string, fn: (e?: unknown) => void) => {
       (listeners[type] ??= []).push(fn);
@@ -220,6 +222,23 @@ describe("the snippet running", () => {
       path: "/pricing",
       referrer: "https://news.ycombinator.com/item?id=1",
     });
+  });
+
+  // The page is example.com. A substring test took every one of the first three for the site itself.
+  it("drops a referrer only when its host is this very host, not when the URL merely contains it", () => {
+    const seen = (referrer: string) => {
+      const { sent, hide } = run("superduperai", { referrer });
+      hide();
+      return (sent[0] as { events: { referrer?: string }[] }).events[0]?.referrer;
+    };
+    for (const other of [
+      "https://blog.example.com/post",
+      "https://notexample.com/",
+      "https://search.test/?q=example.com",
+    ])
+      expect(seen(other)).toBe(other);
+    expect(seen("https://example.com/about")).toBeUndefined();
+    expect(seen("")).toBeUndefined();
   });
 
   it("exposes sda() for custom events and batches them into one request", () => {
