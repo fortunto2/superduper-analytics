@@ -451,4 +451,39 @@ describe("the nightly jobs, run by hand", () => {
     const { results } = await env.STORES.prepare("SELECT day, path, page_views FROM page_daily WHERE provider = 'own'").all();
     expect(results).toEqual([{ day: "2026-12-01", path: "/", page_views: 5 }]);
   });
+
+  /** A key made here: the token request must sign, and nobody checks the signature. */
+  async function account() {
+    const pair = (await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    )) as CryptoKeyPair;
+    const der = new Uint8Array((await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer);
+    return { GOOGLE_SA_EMAIL: "sa@example.com", GOOGLE_SA_KEY: btoa(String.fromCharCode(...der)) };
+  }
+
+  it.each(["/v1/search/sync", "/v1/ga/sync"])("%s?from= refills from that day", async (path) => {
+    const asked = new Set<string>();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("oauth2")) return new Response(JSON.stringify({ access_token: "t" }));
+      const day = /"startDate":"([\d-]+)"/.exec(String(init?.body ?? ""))?.[1];
+      if (day !== undefined) asked.add(day);
+      return new Response(
+        JSON.stringify(day === undefined ? { siteEntry: [{ siteUrl: "https://life2film.com/", permissionLevel: "siteOwner" }] } : {}),
+      );
+    }));
+    const res = await run(`${path}?from=2026-09-01`, await account());
+    expect(res.status).toBe(200);
+    expect([...asked].sort().slice(0, 10)).toEqual(Array.from({ length: 10 }, (_, i) => `2026-09-${String(i + 1).padStart(2, "0")}`));
+    expect(((await res.json()) as { notes: string[] }).notes.join()).toContain("call again with from=2026-09-11");
+  });
+
+  it.each(["/v1/search/sync", "/v1/ga/sync"])("%s refuses a from that is not a day", async (path) => {
+    for (const from of ["last-week", "2026-13-45", "2026-02-31"]) {
+      const res = await run(`${path}?from=${from}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "bad_day" });
+    }
+  });
 });

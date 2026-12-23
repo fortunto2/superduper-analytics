@@ -12,7 +12,7 @@
 import { Hono, type Context } from "hono";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { accessIdentity, sameSecret } from "./access";
-import { MAX_WINDOW_DAYS } from "./days";
+import { MAX_WINDOW_DAYS, utcDay } from "./days";
 import { deriveAnon } from "./anon";
 import { buildFeed } from "./feed";
 import { DASHBOARD } from "./dashboard";
@@ -631,14 +631,31 @@ app.get("/v1/stores", async (c) => {
  * job nobody can debug — and because the first run after configuring the key should be a
  * deliberate act with its output on screen, not a surprise at 05:00.
  */
-app.post("/v1/search/sync", async (c) => {
-  return c.json(await syncSearchConsole(c.env, Date.now()));
-});
+app.post("/v1/search/sync", (c) => refill(c, (from) => syncSearchConsole(c.env, Date.now(), from)));
 
 /** То же для GA4: прогнать сейчас и увидеть ответ, а не ждать до утра. */
-app.post("/v1/ga/sync", async (c) => {
-  return c.json(await syncGoogleAnalytics(c.env, Date.now()));
-});
+app.post("/v1/ga/sync", (c) => refill(c, (from) => syncGoogleAnalytics(c.env, Date.now(), from)));
+
+/**
+ * `?from=YYYY-MM-DD` goes back for days an older run missed: ten of them a call, and the notes
+ * name the next `from`. Checked here, because further in a day that does not exist is a bare 500.
+ */
+async function refill(
+  c: Context<{ Bindings: Bindings }>,
+  sync: (from: string | undefined) => Promise<object>,
+): Promise<Response> {
+  const from = c.req.query("from");
+  if (from !== undefined && !isDay(from)) {
+    return c.json({ error: "bad_day", message: "from must be a calendar day, YYYY-MM-DD" }, 400);
+  }
+  return c.json(await sync(from));
+}
+
+/** A day that exists: February 31st parses, and comes back as March. */
+function isDay(text: string): boolean {
+  const ms = Date.parse(`${text}T00:00:00Z`);
+  return Number.isFinite(ms) && utcDay(ms) === text;
+}
 
 /** YouTube сейчас. `?from=YYYY-MM-DD` — добрать окно руками; без него джоб сам решает, откуда. */
 app.post("/v1/youtube/sync", async (c) => c.json(await syncYoutube(c.env, Date.now(), c.req.query("from"))));
