@@ -88,10 +88,13 @@ export const JOB = "all";
 /**
  * The new watermark: the last day with no unanswered day before it. An empty answer is an answer;
  * a refused one is not, and the watermark waits in front of it until a run gets that day.
+ *
+ * A site without a watermark starts in front of the window, as on any first night, and never at
+ * the `from` of a refill: that would leave months for the nightly catch-up to walk through.
  */
-export function advance(through: string | undefined, days: string[], failed: ReadonlySet<string>): string {
+export function advance(through: string, days: string[], failed: ReadonlySet<string>): string {
   const got = new Set(days.filter((day) => !failed.has(day)));
-  let last = through ?? dayBefore(days[0]!, 1);
+  let last = through;
   while (got.has(dayBefore(last, -1))) last = dayBefore(last, -1);
   return last;
 }
@@ -236,7 +239,7 @@ export async function syncSearchConsole(
   const share = shareCatchUp(plans.filter((p) => p.failed.size === 0));
   for (const plan of plans) {
     await ask(plan, explicitFrom === undefined ? (share.get(plan.id) ?? []) : plan.missed.slice(0, refill));
-    through.set(plan.id, advance(previous.get(plan.id), plan.asked.sort(), plan.failed));
+    through.set(plan.id, advance(previous.get(plan.id) ?? dayBefore(to, RESTATE_DAYS), plan.asked.sort(), plan.failed));
   }
 
   await writeSync(db, PROVIDER, through, now, failures.join("; ").slice(0, 500));

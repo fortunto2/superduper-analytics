@@ -19,7 +19,7 @@ import { DASHBOARD } from "./dashboard";
 import { edgeBotReason, HOOK_ONLY_NAMES, ingest, uaKind } from "./ingest";
 import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mailroom";
 import { isRegisteredOrigin } from "./registry";
-import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS, type OpenReport } from "./open";
+import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS } from "./open";
 import { handleMcp } from "./mcp";
 import { goEvent, goTarget } from "./go";
 import { optOutPage } from "./me";
@@ -76,15 +76,26 @@ export function isInternal(list: string | undefined, ip: string | undefined): bo
 /** The one address every Worker's cross-zone fetch arrives from, whoever owns the Worker. */
 const WORKERS_EGRESS_IP = "2a06:98c0:3600::103";
 
+/** One line hands out a whole IPv6 /64, so there the first four groups are the sender. */
+function network(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const [head = "", tail] = ip.split("::");
+  const left = head.split(":").filter(Boolean);
+  const right = (tail ?? "").split(":").filter(Boolean);
+  const zeros = Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0");
+  return [...left, ...zeros, ...right].slice(0, 4).join(":");
+}
+
 /**
- * Whose allowance a batch on /e spends: the address it came from. Our sites' servers all arrive
+ * Whose allowance a batch on /e spends: the address (IPv6: the /64) it came from. Our sites' servers all arrive
  * from the one Workers address, so there the zone in `cf-worker` (set by Cloudflare on every
  * Worker subrequest) tells them apart; otherwise one busy site, or a stranger's Worker, would
  * spend the allowance of them all. From any other address that header is only a claim: ignored.
  */
 function senderKey(c: Context<{ Bindings: Bindings }>): string | undefined {
   const ip = c.req.header("cf-connecting-ip");
-  return ip === WORKERS_EGRESS_IP ? `${ip} ${c.req.header("cf-worker") ?? ""}` : ip;
+  if (ip === undefined) return undefined;
+  return ip === WORKERS_EGRESS_IP ? `${ip} ${c.req.header("cf-worker") ?? ""}` : network(ip);
 }
 
 /** A week is the question that gets asked; anything else is an explicit `?days=`. */
@@ -290,8 +301,7 @@ app.get("/open", (c) => {
 
 app.get("/open.json", (c) =>
   throughCache(c, "public", async () => {
-    // AI-NOTE: `unavailable` joins OpenReport with fix/E-report-queries; drop the `&` once merged.
-    const report: OpenReport & { unavailable?: true } = await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now());
+    const report = await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now());
     const response = c.json(report);
     // Anyone may read it — that is the point — so anyone may fetch it from their own page too.
     response.headers.set("access-control-allow-origin", "*");

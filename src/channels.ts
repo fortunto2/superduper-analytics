@@ -9,7 +9,7 @@
  * Counts are weighted (`_sample_interval`) and bot-free; goals are events, not people or money.
  */
 import { MARKETING_CHANNELS } from "./registry.generated";
-import { RETENTION_DAYS } from "./schema";
+import { RETENTION_DAYS, untrustedBlock, visitorText } from "./schema";
 import {
   askSql,
   assertWindowDays,
@@ -163,10 +163,10 @@ export function channelsText(r: ChannelsReport): string {
     ...(silent.length ? ["", `No visits: ${silent.join(", ")}.`] : []),
     "",
     "utm_source no channel claims (retag the links, or add the channel to registry/sources.yaml):",
-    ...(r.unknown_utm.length ? r.unknown_utm.slice(0, 20).map((u) => `- ${u.utm_source}: ${u.page_views}`) : ["- none"]),
+    ...(r.unknown_utm.length ? untrustedBlock(r.unknown_utm.slice(0, 20).map((u) => `- ${visitorText(u.utm_source)}: ${u.page_views}`)) : ["- none"]),
     "",
     "Social referrers no channel claims:",
-    ...(r.unclaimed_referrers.length ? r.unclaimed_referrers.slice(0, 20).map((u) => `- ${u.referrer}: ${u.page_views}`) : ["- none"]),
+    ...(r.unclaimed_referrers.length ? untrustedBlock(r.unclaimed_referrers.slice(0, 20).map((u) => `- ${visitorText(u.referrer)}: ${u.page_views}`)) : ["- none"]),
     "",
     "Goals are events (tool used, prompt copied, store click…), not people and not money.",
   ].join("\n");

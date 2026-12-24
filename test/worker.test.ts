@@ -133,6 +133,19 @@ describe("POST /e", () => {
       }
     });
 
+    it("counts an IPv6 /64 as one sender, however the address is written", async () => {
+      const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
+      try {
+        for (let i = 0; i < 10; i++) {
+          expect((await send({ "cf-connecting-ip": `2001:db8:0:7:${i}::1` })).status).toBe(204);
+        }
+        expect((await send({ "cf-connecting-ip": "2001:db8::7:a:b:c:d" })).status).toBe(429);
+        expect((await send({ "cf-connecting-ip": "2001:db8:0:8::1" })).status).toBe(204);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     it("counts each site's server apart, though all Workers share one address", async () => {
       const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
       const from = (zone: string) => send({ "cf-connecting-ip": "2a06:98c0:3600::103", "cf-worker": zone });

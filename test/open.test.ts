@@ -38,12 +38,14 @@ describe("the public routes", () => {
     const res = await SELF.fetch("https://analytics.example/open.json");
     expect(res.status).toBe(200);
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
-    expect(res.headers.get("cache-control")).toBe("public, max-age=900");
+    // No store is reachable in tests, so this is the `unavailable` report, kept for 15 seconds.
+    // How long a good report lives is pinned in worker.test.ts.
+    expect(res.headers.get("cache-control")).toBe("public, max-age=15");
     // The cached copy must keep both headers: a hit that lost CORS would break every embed.
     const again = await SELF.fetch("https://analytics.example/open.json");
     expect(again.headers.get("access-control-allow-origin")).toBe("*");
-    // A hit says how long it has LEFT, so this is 900 or a second or two under.
-    expect(again.headers.get("cache-control")).toMatch(/^public, max-age=(900|89\d)$/);
+    // A hit says how long it has LEFT, so this is 15 or a second or two under.
+    expect(again.headers.get("cache-control")).toMatch(/^public, max-age=1[0-5]$/);
     const body = (await res.json()) as { products: unknown[]; source: string };
     // Named, so a reader never has to guess whose arithmetic produced the numbers.
     expect(body.source).toBe("own-counter");

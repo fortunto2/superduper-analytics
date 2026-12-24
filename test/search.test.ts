@@ -182,5 +182,8 @@ describe("the nightly Search Console job catches up", () => {
     const refilled = new Set(asked.filter((call) => !inWindow(call)));
     expect(refilled).toEqual(new Set(ids.map((id) => `${id} 2026-09-01`)));
     expect(result.notes).toContain("refill stopped before 2026-09-02: call again with from=2026-09-02");
+    // No run came before this refill: the watermarks are the window's, not the refill's.
+    const through = await readSync(env.STORES, "search-console");
+    expect(new Set(ids.map((id) => through.get(id)))).toEqual(new Set(["2026-11-17"]));
   });
 });

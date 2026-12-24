@@ -109,7 +109,7 @@ export async function syncGoogleAnalytics(
 
   if (collected.length > 0) await writeGaRows(db, collected, now);
   const through = new Map([[JOB, to]]);
-  for (const { site, days, failed } of plans) through.set(site.id, advance(previous.get(site.id), days, failed));
+  for (const { site, days, failed } of plans) through.set(site.id, advance(previous.get(site.id) ?? dayBefore(to, RESTATE_DAYS), days, failed));
   await writeSync(db, "ga4", through, now, notes.join("; ").slice(0, 500));
   if (explicitFrom !== undefined) notes.push(...refillNote(explicitFrom, to, RESTATE_DAYS));
   return { provider: "ga4", days: new Set(tasks.map((t) => t.day)).size, sites: sites.length, rows: collected.length, notes };

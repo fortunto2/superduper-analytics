@@ -196,6 +196,12 @@ describe("the nightly GA4 job leaves a record truth can read", () => {
     expect(row?.through).toBe("2026-11-16"); // before the first day it was refused
   });
 
+  it("does not pin the watermark of a new site to the start of a refill", async () => {
+    google(() => undefined);
+    await syncGoogleAnalytics({ ...account, STORES: env.STORES }, NOW, "2026-09-01");
+    expect((await synced()).find((r) => r.source === "miralinka")?.through).toBe("2026-11-19");
+  });
+
   it("goes back for the days it missed, and stops the watermark at the first refusal", async () => {
     await writeSync(env.STORES, "ga4", new Map([["miralinka", "2026-11-09"], ["life2film", "2026-11-18"]]), 1);
     const asked = google((day) => (day === "2026-11-14" ? 429 : undefined));
