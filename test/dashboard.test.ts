@@ -89,6 +89,17 @@ async function count(html: string, selector: string): Promise<number> {
   return found;
 }
 
+describe("the page's colours", () => {
+  // An undefined variable is not an error in CSS: the rule is dropped in silence. The selected
+  // product was dark text on a dark chip from August to December 2026 because of one such name.
+  it("uses no variable the page does not define", () => {
+    const defined = new Set([...DASHBOARD.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+    const used = new Set([...DASHBOARD.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
+    expect(used.size).toBeGreaterThan(5);
+    expect([...used].filter((name) => !defined.has(name))).toEqual([]);
+  });
+});
+
 describe("the dashboard's own script", () => {
   it("parses — it is a string, and a chart is the easiest place to break one", () => {
     expect(() => new Function(SCRIPT)).not.toThrow();

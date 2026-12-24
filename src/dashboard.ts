@@ -75,8 +75,8 @@ h2{font-size:13px;font-weight:600;margin:0 0 14px;letter-spacing:.04em;text-tran
 .picker{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 20px}
 .chip{display:inline-block;padding:5px 12px;border:1px solid var(--border);border-radius:20px;
   font-size:13px;font-weight:600;color:var(--muted);text-decoration:none;background:var(--surface)}
-.chip:hover{color:var(--fg)}
-.chip.on{background:var(--fg);color:var(--surface);border-color:var(--fg)}
+.chip:hover{color:var(--ink)}
+.chip.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 22px;margin-bottom:20px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--border);
   border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:20px}
