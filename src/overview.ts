@@ -45,10 +45,20 @@ export function domainFamily(host: string): string {
  * (page views) or, like agentboard, by counting its own requests server-side — that site has no
  * snippet to install, so judging it by page views would list it as "not installed" forever.
  * One rule for every place that answers the question, so they cannot drift apart.
+ *
+ * Server events count only for the sites that have no other counter: any site gets `server` rows
+ * from a store link through /go or a Mailroom webhook, and those keep coming after its snippet
+ * is gone.
  */
-export function isReporting(row: { platform: string; page_views: number; events: number }): boolean {
-  return (row.platform === "web" && row.page_views > 0) || (row.platform === "server" && row.events > 0);
+export function isReporting(row: { source: string; platform: string; page_views: number; events: number }): boolean {
+  return (
+    (row.platform === "web" && row.page_views > 0) ||
+    (row.platform === "server" && row.events > 0 && SERVER_COUNTED.has(row.source))
+  );
 }
+
+/** Sites that count their own requests in their Worker; see the comment at `agentboard` in the registry. */
+const SERVER_COUNTED: ReadonlySet<string> = new Set(["agentboard"]);
 
 export type Overview = {
   stats: Stats;

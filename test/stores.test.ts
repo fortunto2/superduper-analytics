@@ -4,9 +4,9 @@
  * and no credentials — the same rule as everywhere else here.
  */
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import schemaSql from "../db/schema.sql?raw";
-import { findSilent, readOwnHistory } from "../src/rollup";
+import { buildPageArchiveQuery, findSilent, readOwnHistory, readPageHistory, rollupDay, rollupPages } from "../src/rollup";
 import { RETENTION_DAYS } from "../src/schema";
 import { buildPagesQuery, buildQuery } from "../src/stats";
 import { parseSalesReport, rowsSalesWrites } from "../src/stores/appstore";
@@ -373,5 +373,108 @@ describe("which apps Apple is asked about", () => {
     const ids = onAppStore(APPS).map((a) => a.id);
     expect(ids).toContain("life2film");
     expect(ids).not.toContain("specbridge");
+  });
+});
+
+describe("a night the rollup missed", () => {
+  const NIGHT = Date.UTC(2026, 10, 20, 5, 0);
+  const NEXT = NIGHT + 86_400_000;
+  const ae = { DATASET: "events", CF_ACCOUNT_ID: "acc", CF_API_TOKEN: "tok" };
+
+  beforeEach(async () => {
+    for (const table of ["own_daily", "page_daily", "store_sync"]) await env.STORES.exec(`DROP TABLE IF EXISTS ${table}`);
+    for (const statement of schemaSql.replace(/--[^\n]*/g, "").split(";")) {
+      const sql = statement.trim();
+      if (sql !== "") await env.STORES.exec(`${sql.replace(/\s+/g, " ")};`);
+    }
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Analytics Engine holding events for the 19th and the 20th only. */
+  const answering = () =>
+    vi.fn(async (_url: string, init?: RequestInit) => {
+      const day = /toDate\(timestamp\) = '([\d-]+)'/.exec(String(init?.body))?.[1] ?? "";
+      const rows = ["2026-11-19", "2026-11-20"].includes(day)
+        ? [{ source: "rustman", platform: "web", key: "/", events: 3, bot_events: 0, page_views: 2, engaged: 1, people_raw: 1, max_sample: 1 }]
+        : [];
+      return new Response(JSON.stringify({ data: rows }));
+    });
+  const days = async (table: string) =>
+    (await env.STORES.prepare(`SELECT DISTINCT day FROM ${table} ORDER BY day`).all<{ day: string }>()).results.map((r) => r.day);
+
+  it.each([
+    ["rollup", "own_daily", rollupDay],
+    ["rollup_pages", "page_daily", rollupPages],
+  ] as const)("%s: a 500 is on record, and the next night writes both days", async (provider, table, roll) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("nope", { status: 500 })));
+    await roll({ ...ae, STORES: env.STORES }, NIGHT);
+    const sync = () => env.STORES.prepare("SELECT through, note FROM store_sync WHERE provider = ?").bind(provider).first();
+    expect(await sync()).toEqual({ through: "2026-11-05", note: expect.stringContaining("error: 2026-11-19 sql 500") });
+
+    const fetched = answering();
+    vi.stubGlobal("fetch", fetched);
+    await roll({ ...ae, STORES: env.STORES }, NEXT);
+    expect(await days(table)).toEqual(["2026-11-19", "2026-11-20"]);
+    expect(await sync()).toEqual({ through: "2026-11-20", note: "" });
+    expect(fetched).toHaveBeenCalledTimes(4); // yesterday and at most three missed days
+  });
+
+  it("shares ten page queries between the days of a night, and asks for every one of them", async () => {
+    const asked: string[] = [];
+    // Every answer is full, always from a site not cut yet: no day can ever finish.
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const sql = String(init?.body);
+      asked.push(/toDate\(timestamp\) = '([\d-]+)'/.exec(sql)![1]!);
+      const source = `site${sql.split("blob1 !=").length}`;
+      return new Response(JSON.stringify({ data: Array.from({ length: 1000 }, (_, i) => ({ source, key: `/p${i}`, page_views: 1, engaged: 0 })) }));
+    }));
+    await rollupPages({ ...ae, STORES: env.STORES }, NEXT);
+    expect(asked).toHaveLength(10);
+    expect([...new Set(asked)]).toEqual(["2026-11-20", "2026-11-19", "2026-11-18", "2026-11-17"]);
+    expect(await days("page_daily")).toEqual([]);
+  });
+
+  it("asks for one day only when a day is named by hand", async () => {
+    const fetched = answering();
+    vi.stubGlobal("fetch", fetched);
+    await rollupDay({ ...ae, STORES: env.STORES }, NEXT, "2026-11-19");
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(await days("own_daily")).toEqual(["2026-11-19"]);
+  });
+
+  it("does not let 1001 pages of one site push another site's only page out of the archive", async () => {
+    const crawled = Array.from({ length: 1001 }, (_, i) => ({ source: "miralinka", key: `/p${i}`, page_views: 5, engaged: 0 }));
+    const store = [...crawled, { source: "rustman", key: "/", page_views: 1, engaged: 0 }];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      const skipped = [...String(init?.body).matchAll(/blob1 != '([^']+)'/g)].map((m) => m[1]);
+      return new Response(JSON.stringify({ data: store.filter((r) => !skipped.includes(r.source)).slice(0, 1000) }));
+    }));
+    const result = await rollupPages({ ...ae, STORES: env.STORES }, NEXT, "2026-11-19");
+    expect(result).toEqual({ day: "2026-11-19", rows: 1001, note: "page list cut for miralinka" });
+    const { results } = await env.STORES.prepare("SELECT path FROM page_daily WHERE source = 'rustman'").all();
+    expect(results).toEqual([{ path: "/" }]);
+  });
+
+  it("lets nothing but a day and source ids into the archive query", () => {
+    expect(() => buildPageArchiveQuery("events", "2026-11-19' OR '1'='1", [])).toThrow(/YYYY-MM-DD/);
+    expect(() => buildPageArchiveQuery("events", "2026-11-19", ["x' OR '1'='1"])).toThrow(/source id/);
+  });
+
+  it("draws our own history from the day's total, and from the page list only where there is none", async () => {
+    await env.STORES.exec(
+      "INSERT INTO own_daily (day,source,platform,metric,value,sampled,rolled) VALUES ('2026-11-19','miralinka','web','page_views',5005,0,1);",
+    );
+    for (const [day, provider, views] of [["2026-11-18", "own", 7], ["2026-11-19", "own", 5000], ["2026-11-19", "ga4", 4900]] as const) {
+      await env.STORES.exec(
+        `INSERT INTO page_daily (day,source,provider,path,page_views,engaged,rolled) VALUES ('${day}','miralinka','${provider}','/',${views},0,1);`,
+      );
+    }
+    const history = await readPageHistory(env.STORES, "2026-11-01", "2026-11-30");
+    expect(history).toHaveLength(3);
+    expect(history).toEqual(expect.arrayContaining([
+      { day: "2026-11-18", source: "miralinka", provider: "own", page_views: 7 },
+      { day: "2026-11-19", source: "miralinka", provider: "own", page_views: 5005 },
+      { day: "2026-11-19", source: "miralinka", provider: "ga4", page_views: 4900 },
+    ]));
   });
 });
