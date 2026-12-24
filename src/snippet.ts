@@ -87,7 +87,7 @@
 
 /** Bumped when the served snippet changes. It is the ETag, so a stale browser revalidates
  * with a 304 instead of downloading the string again — see the /sda.js route. */
-export const SNIPPET_VERSION = "8";
+export const SNIPPET_VERSION = "9";
 
 /** An hour: long enough to be free in practice, short enough that a fix lands the same day. */
 export const SNIPPET_CACHE_SECONDS = 3600;
@@ -112,7 +112,7 @@ function path(){return location.pathname||"/"}
 var utm=function(){var o={},n;
 ["source","medium","campaign"].forEach(function(k){var v=q.get("utm_"+k);if(v){o[k]=v.slice(0,64);n=1}});
 return n?o:undefined}();
-function ref(){var r=d.referrer;return r&&r.indexOf(location.host)<0?r:undefined}
+function ref(){var r=d.referrer;return r.split("/")[2]!=location.host&&r||undefined}
 function flush(){
 if(!buf.length)return;
 var body=JSON.stringify({events:buf});buf=[];clearTimeout(timer);timer=null;
