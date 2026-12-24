@@ -87,6 +87,12 @@ sites:
     public: true
   - id: rustman
     url: https://rustman.org
+  # Four hills in 3D, a page to fly, walk and ride through. A host of its own, so a source of its own: ingest
+  # compares the origin with the url, and events sent as `rustman` from here were dropped (found 25.12.2026).
+  # flight_played is one event per 30 seconds of play; placement = place:mode, the 500 m cell and the year are in props.
+  - id: shikhans
+    name: Shikhans 3D
+    url: https://shikhans.rustman.org
   # Закрыт Cloudflare Access 4 ноября 2026 (зона akbuzat.net и *.akbuzat.net): публичных
   # посетителей нет, а недельный трафик до этого был сканерами. Счётчик не ставили.
   - id: akbuzat
