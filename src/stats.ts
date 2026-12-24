@@ -218,8 +218,16 @@ export function parseRows(payload: unknown): SourceTotal[] {
   });
 }
 
-/** Events per day, for the trend line. Same weighting rule as everything else. */
-export function buildDailyQuery(dataset: string, days: number): string {
+/** Which events the trend line counts: everything received, or browser events without bots. */
+export type DailyScope = "all" | "web-humans";
+
+/**
+ * Events per day, for the trend line. Same weighting rule as everything else.
+ *
+ * The dashboard draws `all`, bots included on purpose. The public /open page says its numbers
+ * are browser visits with bots excluded, so its line is `web-humans`.
+ */
+export function buildDailyQuery(dataset: string, days: number, scope: DailyScope = "all"): string {
   assertWindowDays(days);
   return [
     "SELECT",
@@ -228,6 +236,7 @@ export function buildDailyQuery(dataset: string, days: number): string {
     "  sum(_sample_interval) AS events",
     `FROM ${dataset}`,
     `WHERE timestamp > NOW() - INTERVAL '${days}' DAY`,
+    ...(scope === "web-humans" ? ["  AND blob9 != 'bot' AND blob2 = 'web'"] : []),
     "GROUP BY day, source",
     "ORDER BY day",
     "FORMAT JSON",
@@ -422,7 +431,19 @@ export function parseBreakdown(payload: unknown): Breakdown[] {
 export type Goal = { source: string; name: string; placement: string; count: number };
 
 /**
- * Цели — всё, что не `page_viewed` и не `page_engaged`.
+ * Names that are never a goal: the page view and its engagement are the background, and errors
+ * have their own page (/dashboard/errors) — counted as goals, they would outrank every button on
+ * a broken site. One list for the goals query and for `src/conversion.ts`.
+ */
+export const NON_GOAL_EVENTS: readonly string[] = [
+  "page_viewed",
+  "page_engaged",
+  "js_error",
+  "server_error",
+];
+
+/**
+ * Цели — всё, чего нет в `NON_GOAL_EVENTS`.
  *
  * Отдельный список, а не строка в общей таблице: просмотр это фон, а цель — то, ради чего сайт
  * существует. Скачать бинарник, уйти в магазин, начать регистрацию. Их единицы против сотен
@@ -442,10 +463,7 @@ export function buildGoalsQuery(dataset: string, days: number): string {
     `FROM ${dataset}`,
     `WHERE timestamp > NOW() - INTERVAL '${days}' DAY`,
     "  AND blob9 != 'bot'",
-    "  AND blob3 != 'page_viewed' AND blob3 != 'page_engaged'",
-    // Ошибки — не цели: у них своя страница (/dashboard/errors), и в списке целей они встали бы
-    // выше любой кнопки на сломанном сайте.
-    "  AND blob3 != 'js_error' AND blob3 != 'server_error'",
+    ...NON_GOAL_EVENTS.map((name) => `  AND blob3 != '${name}'`),
     "GROUP BY source, name, placement",
     "ORDER BY count DESC",
     "LIMIT 40",
@@ -546,6 +564,7 @@ export function refuseRead(
 export async function fetchStats(
   env: StatsEnv,
   days: number,
+  dailyScope: DailyScope = "all",
   /**
    * `partial` is true when a secondary query failed and its section came back empty. It is
    * beside the payload, not in it: the consumer sees the same shape as ever, and the edge
@@ -596,7 +615,7 @@ export async function fetchStats(
   // бы бюджет на числе, которое не изменилось.
   const [totals, daily, campaigns, referrers, pages, countries, goals] = await Promise.all([
     ask(buildQuery(env.DATASET, days)),
-    ask(buildDailyQuery(env.DATASET, days)),
+    ask(buildDailyQuery(env.DATASET, days, dailyScope)),
     ask(buildCampaignQuery(env.DATASET, days)),
     ask(buildReferrerQuery(env.DATASET, days)),
     ask(buildPagesQuery(env.DATASET, days)),

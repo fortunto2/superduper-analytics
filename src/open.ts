@@ -107,8 +107,14 @@ export type OpenReport = {
   sampled: boolean;
   products: OpenProduct[];
   /**
+   * True when the store could not be read, so `products` is empty because the read failed and
+   * not because nothing is published. Absent on a normal answer.
+   */
+  unavailable?: true;
+  /**
    * События по дням и по продуктам — ровно для графика. Только опубликованные продукты: это
-   * тот же список, что в таблице, и ни строкой больше.
+   * тот же список, что в таблице, и ни строкой больше. Web only and bots excluded, like the
+   * table above it.
    */
   daily: { day: string; source: string; events: number }[];
   /** Absent when Cloudflare could not be read — the page then simply omits the block. */
@@ -131,8 +137,8 @@ export async function buildOpenReport(
   };
   if (published.length === 0) return report;
 
-  const stats = await fetchStats(env, days);
-  if (!stats.ok) return report;
+  const stats = await fetchStats(env, days, "web-humans");
+  if (!stats.ok) return { ...report, unavailable: true };
   report.sampled = stats.stats.sampling_active;
 
   for (const site of published) {
@@ -305,6 +311,7 @@ var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'
 // absorbs the load, so the metered read budget is unaffected.
 fetch('/open.json',{cache:'no-cache'}).then(function(r){return r.json()}).then(function(d){
   var el=document.getElementById('t');
+  if(d.unavailable){el.textContent='Numbers are temporarily unavailable.';return}
   if(!d.products||!d.products.length){el.textContent='Nothing is published yet.';return}
   var h='<table><thead><tr><th>Product</th><th class="n">People-days</th><th class="n">Page views</th>'+
         '<th class="n">Engaged</th><th class="n">AI agents</th></tr></thead><tbody>';

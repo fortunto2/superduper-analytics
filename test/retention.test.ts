@@ -8,13 +8,14 @@
  * Второе: установка, увиденная вчера, не могла вернуться. Оставь её в знаменателе — и доля
  * падает ровно тогда, когда продукт растёт быстрее всего.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ACTIVE_WINDOW_DAYS,
   buildRetentionQuery,
   COHORT_DAYS,
   fetchRetention,
   foldInstalls,
+  LEAD_IN_DAYS,
   MATURITY_DAYS,
   parseInstallDays,
   summarize,
@@ -26,6 +27,8 @@ const env = { DATASET: "superduper_events", CF_ACCOUNT_ID: "acc", CF_API_TOKEN: 
 
 /** 2026-08-21T12:00:00Z — полдень, чтобы округление к суткам было видно, а не случайно верным. */
 const NOW = Date.UTC(2026, 7, 21, 12, 0, 0);
+/** The window the daily loop asks for. */
+const WINDOW = 28;
 const day = (offset: number) => new Date(NOW + offset * 86_400_000).toISOString().slice(0, 10);
 
 /**
@@ -109,7 +112,7 @@ describe("parseInstallDays / foldInstalls", () => {
     const [one] = foldInstalls([
       { source: "s", platform: "ios", anon: "u", day: "2026-08-03", events: 2, max_sample: 1 },
       { source: "s", platform: "ios", anon: "u", day: "2026-08-01", events: 5, max_sample: 4 },
-    ]);
+    ], "2026-08-01");
     expect(one?.days).toEqual(new Set(["2026-08-01", "2026-08-03"]));
     expect(one?.first_day).toBe("2026-08-01");
     expect(one?.last_day).toBe("2026-08-03");
@@ -122,14 +125,14 @@ describe("parseInstallDays / foldInstalls", () => {
     const folded = foldInstalls([
       { source: "s", platform: "ios", anon: "a", day: "2026-08-01", events: 1, max_sample: 1 },
       { source: "s", platform: "ios", anon: "b", day: "2026-08-01", events: 1, max_sample: 1 },
-    ]);
+    ], "2026-08-01");
     expect(folded).toHaveLength(2);
   });
 });
 
 describe("дневные когорты", () => {
   const cohort = (rows: InstallRow[], n: number) =>
-    summarize(rows, NOW)[0]?.cohorts.find((c) => c.day === n);
+    summarize(rows, NOW, WINDOW)[0]?.cohorts.find((c) => c.day === n);
 
   it("D1 — вернулся ИМЕННО на следующие сутки, а не когда-нибудь", () => {
     const rows = [
@@ -139,7 +142,7 @@ describe("дневные когорты", () => {
     ];
     expect(cohort(rows, 1)).toMatchObject({ eligible: 2, returned: 1 });
     // При этом обе установки считаются вернувшимися в общем `return_rate`.
-    expect(summarize(rows, NOW)[0]?.returned).toBe(2);
+    expect(summarize(rows, NOW, WINDOW)[0]?.returned).toBe(2);
   });
 
   it("не спрашивает про седьмые сутки ту установку, которой три дня", () => {
@@ -162,7 +165,7 @@ describe("дневные когорты", () => {
   });
 
   it("отдаёт ровно те когорты, что объявлены", () => {
-    expect(summarize([install()], NOW)[0]?.cohorts.map((c) => c.day)).toEqual([...COHORT_DAYS]);
+    expect(summarize([install()], NOW, WINDOW)[0]?.cohorts.map((c) => c.day)).toEqual([...COHORT_DAYS]);
   });
 });
 
@@ -175,6 +178,7 @@ describe("summarize", () => {
         install({ anon: "fresh", first: 0, active: [0] }),
       ],
       NOW,
+      WINDOW,
     );
     const row = rows[0];
     expect(row?.installs).toBe(2);
@@ -192,13 +196,14 @@ describe("summarize", () => {
         install({ anon: "c", first: -8, active: [0, 1, 2, 3, 5] }),
       ],
       NOW,
+      WINDOW,
     );
     expect(rows[0]?.returned).toBe(2);
     expect(rows[0]?.return_rate).toBeCloseTo(2 / 3);
   });
 
   it("says n/a instead of zero when nobody is old enough to ask", () => {
-    const rows = summarize([install({ first: 0, active: [0] })], NOW);
+    const rows = summarize([install({ first: 0, active: [0] })], NOW, WINDOW);
     // Ноль читался бы как «никто не вернулся»; здесь никого ещё и не спрашивали.
     expect(rows[0]?.return_rate).toBeNull();
     expect(rows[0]?.mature).toBe(0);
@@ -211,6 +216,7 @@ describe("summarize", () => {
         install({ anon: "ушёл", first: -20, active: [0] }),
       ],
       NOW,
+      WINDOW,
     );
     expect(rows[0]?.active_now).toBe(1);
   });
@@ -222,6 +228,7 @@ describe("summarize", () => {
         install({ source: "carettafriends", platform: "android", anon: "a" }),
       ],
       NOW,
+      WINDOW,
     );
     expect(rows).toHaveLength(2);
     expect(rows.map(r => r.platform).sort()).toEqual(["android", "ios"]);
@@ -234,6 +241,7 @@ describe("summarize", () => {
         install({ anon: "b", events: 50, first: -6, active: [0, 1] }),
       ],
       NOW,
+      WINDOW,
     );
     expect(rows[0]?.events_per_install).toBe(100);
   });
@@ -247,6 +255,7 @@ describe("summarize", () => {
         install({ anon: "new2", first: 0, active: [0] }),
       ],
       NOW,
+      WINDOW,
     );
     expect(rows[0]?.median_days_active).toBe(5);
   });
@@ -260,6 +269,7 @@ describe("summarize", () => {
         install({ anon: "b", first: -5, active: [0, 1] }),
       ],
       NOW,
+      WINDOW,
     );
     expect(rows[0]?.first_report_day).toBe(day(-5));
   });
@@ -268,6 +278,7 @@ describe("summarize", () => {
     const rows = summarize(
       [install({ anon: "a", max_sample: 1 }), install({ anon: "b", max_sample: 10 })],
       NOW,
+      WINDOW,
     );
     expect(rows[0]?.max_sample).toBe(10);
   });
@@ -280,6 +291,7 @@ describe("summarize", () => {
         install({ source: "big", anon: "c" }),
       ],
       NOW,
+      WINDOW,
     );
     expect(rows[0]?.source).toBe("big");
   });
@@ -307,5 +319,74 @@ describe("fetchRetention", () => {
     const result = await fetchRetention(env, 0, NOW);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.body.error).toBe("bad_window");
+  });
+});
+
+describe("who counts as a new install", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A store that, like the real one, returns only the days its SQL asked for. */
+  function store(installs: Record<string, number[]>) {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: { body: string }) => {
+      const read = Number(/INTERVAL '(\d+)' DAY/.exec(init.body)?.[1]);
+      const data = Object.entries(installs).flatMap(([anon, offsets]) =>
+        offsets
+          .filter((offset) => offset > -read)
+          .map((offset) => ({ source: "life2film", platform: "ios", anon, day: day(offset), events: 10, smpl: 1 })),
+      );
+      return new Response(JSON.stringify({ data }));
+    }));
+  }
+
+  async function read(installs: Record<string, number[]>, days = WINDOW) {
+    store(installs);
+    const result = await fetchRetention(env, days, NOW);
+    if (!result.ok) throw new Error(JSON.stringify(result.body));
+    return result.retention;
+  }
+
+  it("keeps an install older than the window out of every return number", async () => {
+    // Cut at the window, day -20 looks like a first day with a return on D1 and on D7.
+    const { rows, first_day_seen } = await read({ old: [-60, -20, -19, -13] });
+    expect(rows[0]).toMatchObject({
+      installs: 1, mature: 0, returned: 0, return_rate: null, too_new: 0, median_days_active: 0,
+    });
+    expect(rows[0]?.cohorts.map((c) => c.eligible)).toEqual([0, 0, 0]);
+    // It did report in the window, so it is counted there, with the window's events and dates only.
+    expect(rows[0]).toMatchObject({ events: 30, events_per_install: 30, first_report_day: day(-20) });
+    expect(first_day_seen).toBe(day(-20));
+  });
+
+  it("still counts the new install beside it", async () => {
+    const { rows } = await read({ old: [-60, -20, -19, -13], fresh: [-20, -19, -13, -3] });
+    expect(rows[0]).toMatchObject({ installs: 2, mature: 1, returned: 1, active_now: 1 });
+    expect(rows[0]?.cohorts).toEqual([
+      { day: 1, eligible: 1, returned: 1, rate: 1 },
+      { day: 3, eligible: 1, returned: 0, rate: 0 },
+      { day: 7, eligible: 1, returned: 1, rate: 1 },
+    ]);
+  });
+
+  it("does not report an install that has been silent for the whole window", async () => {
+    const { rows, first_day_seen } = await read({ gone: [-60, -59] });
+    expect(rows).toEqual([]);
+    expect(first_day_seen).toBeUndefined();
+  });
+
+  it("asks about day N only once day N is over", async () => {
+    // Yesterday's install: its D1 is today, and today has hours left to come back in.
+    const yesterday = await read({ y: [-1] });
+    expect(yesterday.rows[0]?.cohorts[0]).toEqual({ day: 1, eligible: 0, returned: 0, rate: null });
+    expect(yesterday.rows[0]?.too_new).toBe(1);
+    // Coming back today does not let it in either: only the ones who returned would enter.
+    expect((await read({ y: [-1, 0] })).rows[0]?.cohorts[0]?.eligible).toBe(0);
+    expect((await read({ y: [-2] })).rows[0]?.cohorts[0]?.eligible).toBe(1);
+  });
+
+  it("never calls an install new when the store's memory starts too close before it", async () => {
+    const edge = LEAD_IN_DAYS - RETENTION_DAYS;
+    const { rows } = await read({ unprovable: [edge - 1, edge], provable: [edge, edge + 1] }, RETENTION_DAYS);
+    expect(rows[0]).toMatchObject({ installs: 2, mature: 1 });
+    expect(rows[0]?.cohorts[0]).toMatchObject({ eligible: 1, returned: 1 });
   });
 });

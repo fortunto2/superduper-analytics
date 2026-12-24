@@ -16,6 +16,7 @@
 import {
   askSql,
   assertWindowDays,
+  NON_GOAL_EVENTS,
   refuseRead,
   sqlApiFailed,
   sqlRows,
@@ -52,7 +53,7 @@ export type PageConversion = {
   path: string;
   page_views: number;
   engaged: number;
-  /** Всё, что не просмотр и не вовлечение, на этой же странице. */
+  /** Всё, чего нет в `NON_GOAL_EVENTS`, на этой же странице. */
   goals: number;
   /** `goals / page_views`. Может быть больше 1: один человек нажимает дважды. */
   conversion: number;
@@ -131,7 +132,7 @@ export function summarize(raw: RawRow[], minViews = MIN_VIEWS): PageConversion[]
     }
     if (row.name === "page_viewed") page.page_views += row.count;
     else if (row.name === "page_engaged") page.engaged += row.count;
-    else {
+    else if (!NON_GOAL_EVENTS.includes(row.name)) {
       page.goals += row.count;
       page.by_goal.push({ name: row.name, count: row.count });
     }
