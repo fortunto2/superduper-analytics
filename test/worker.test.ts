@@ -2,8 +2,13 @@
  * The HTTP contract, exercised through a real request into workerd — status codes, the empty
  * 204 body, and the sendBeacon content-type path that the web snippet will depend on.
  */
-import { SELF, env } from "cloudflare:test";
-import { describe, expect, it, vi } from "vitest";
+import { SELF, createExecutionContext, env } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// @ts-expect-error raw.d.ts declares ?raw for .sql and .jsonc only; vite serves any file so.
+import mailroomSource from "../src/hooks/mailroom.ts?raw";
+import schemaSql from "../db/schema.sql?raw";
+import worker from "../src/index";
+import * as open from "../src/open";
 
 const INGEST = "https://analytics.example/e";
 
@@ -67,6 +72,78 @@ describe("POST /e", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("refuses the events only the signed Mailroom hook may report", async () => {
+    // Read from the hook's own table, so an event added there and not reserved fails here.
+    const names = [...String(mailroomSource).matchAll(/": "(email_\w+)"/g)].map((m) => m[1]!);
+    expect(names).toContain("email_opened");
+    const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
+    try {
+      for (const name of names) {
+        const res = await post(batch(pageView, { source: "life2film", platform: "server", name }));
+        expect(res.status).toBe(403);
+        expect(await res.json()).toEqual({ error: "reserved_name", name });
+      }
+      expect(spy).not.toHaveBeenCalled();
+      // A site's own goal: life2film.com sends this one from its email form.
+      const own = await post(batch({ source: "life2film", platform: "web", name: "email_captured" }));
+      expect(own.status).toBe(204);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  describe("the per-sender limit", () => {
+    // What the app package sends: a coalesced burst of five events with one install's id.
+    const iosBatch = batch(
+      ...["app_launched", "import_started", "import_finished", "render_started", "render_finished"].map((name) => ({
+        source: "life2film",
+        platform: "ios",
+        name,
+        anon: "5b0c2a5e-6f0e-4b7a-9d53-0f6f3c1f7a11",
+        version: "1.0",
+      })),
+    );
+    const send = (headers: Record<string, string>) => post(iosBatch, { headers });
+
+    // The local limiter counts in fixed ten-second slots; do not start at the end of one.
+    beforeEach(async () => {
+      const left = 10_000 - (Date.now() % 10_000);
+      if (left < 3_000) await new Promise((r) => setTimeout(r, left + 50));
+    });
+
+    it("refuses the 11th batch in a window, writes nothing for it, and spares other addresses", async () => {
+      const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
+      try {
+        for (let i = 0; i < 10; i++) {
+          expect((await send({ "cf-connecting-ip": "198.51.100.1" })).status).toBe(204);
+        }
+        expect(spy).toHaveBeenCalledTimes(50);
+        // cf-worker from an ordinary address is a claim, not a way to a fresh allowance.
+        const over = await send({ "cf-connecting-ip": "198.51.100.1", "cf-worker": "example.com" });
+        expect(over.status).toBe(429);
+        expect(await over.json()).toEqual({ error: "rate_limited" });
+        expect(spy).toHaveBeenCalledTimes(50);
+
+        expect((await send({ "cf-connecting-ip": "198.51.100.2" })).status).toBe(204);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("counts each site's server apart, though all Workers share one address", async () => {
+      const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
+      const from = (zone: string) => send({ "cf-connecting-ip": "2a06:98c0:3600::103", "cf-worker": zone });
+      try {
+        for (let i = 0; i < 10; i++) expect((await from("life2film.com")).status).toBe(204);
+        expect((await from("life2film.com")).status).toBe(429);
+        expect((await from("rustman.org")).status).toBe(204);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 
   it("writes nothing at all when the batch is refused", async () => {
@@ -228,6 +305,27 @@ describe("the edge cache in front of every keyed read", () => {
   });
 });
 
+describe("/open.json when the store refused", () => {
+  // The refusal is handed in as the report states it: what makes a report say `unavailable` is
+  // open.ts's business (test/open.test.ts), how long the answer is kept is the route's.
+  const empty = { window_days: 30, generated_at: "", source: "own-counter" as const, sampled: false, products: [], daily: [] };
+
+  // A host each, because the cached copy of one must not answer the other.
+  it.each([
+    ["down.example", { ...empty, unavailable: true as const }, "public, max-age=15"],
+    ["up.example", empty, "public, max-age=900"],
+  ])("%s: the answer is kept as long as it is worth", async (host, report, expected) => {
+    const spy = vi.spyOn(open, "buildOpenReport").mockResolvedValue(report);
+    try {
+      const res = await SELF.fetch(`https://${host}/open.json`);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(res.headers.get("cache-control")).toBe(expected);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
 describe("a window no Date can hold", () => {
   const keyed = (path: string) => SELF.fetch(`https://analytics.example${path}&k=${env.DASHBOARD_KEY}`);
 
@@ -302,6 +400,21 @@ describe("the private side lives under its own prefix", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
   });
 
+  it("lets only the page's own script run, not one that arrived in a page path", async () => {
+    const load = async () => {
+      const res = await SELF.fetch(`https://analytics.example/dashboard?k=${env.DASHBOARD_KEY}`);
+      const csp = res.headers.get("content-security-policy") ?? "";
+      const scriptSrc = /script-src ([^;]*)/.exec(csp)?.[1];
+      return { scriptSrc, scripts: (await res.text()).match(/<script[^>]*>/g) };
+    };
+    const { scriptSrc, scripts } = await load();
+    // A nonce and nothing beside it: 'unsafe-inline' would let an onerror attribute run.
+    const nonce = /^'nonce-([\w-]{20,})'$/.exec(scriptSrc ?? "")?.[1];
+    expect(nonce).toBeDefined();
+    expect(scripts).toEqual([`<script nonce="${nonce}">`]);
+    expect((await load()).scriptSrc).not.toBe(scriptSrc);
+  });
+
   it("keeps the old address working, because it is in bookmarks and docs", async () => {
     const res = await SELF.fetch(`https://analytics.example/?k=${env.DASHBOARD_KEY}`, { redirect: "manual" });
     expect(res.status).toBe(302);
@@ -373,5 +486,77 @@ describe("the shared key is compared whole", () => {
       expect(res.status).toBe(401);
     }
     expect((await SELF.fetch(`https://analytics.example/v1/stats?days=999&k=${key}`)).status).toBe(200);
+  });
+});
+
+describe("the nightly jobs, run by hand", () => {
+  beforeEach(async () => {
+    for (const table of ["store_sync", "own_daily", "page_daily", "search_daily"]) {
+      await env.STORES.exec(`DROP TABLE IF EXISTS ${table}`);
+    }
+    for (const statement of schemaSql.replace(/--[^\n]*/g, "").split(";")) {
+      const sql = statement.trim();
+      if (sql !== "") await env.STORES.exec(`${sql.replace(/\s+/g, " ")};`);
+    }
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const run = async (path: string, extra: Record<string, string> = {}) =>
+    worker.fetch(
+      new Request(`https://analytics.example${path}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${env.DASHBOARD_KEY}` },
+      }),
+      { ...env, ...extra },
+      createExecutionContext(),
+    );
+
+  it("/v1/rollup?day= refills the page archive as well as the totals", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) =>
+      new Response(JSON.stringify({
+        data: String(init?.body).includes("GROUP BY source, platform")
+          ? [{ source: "life2film", platform: "web", events: 7, page_views: 5, people_seen: 3, engaged: 1, bot_events: 0, max_sample: 1 }]
+          : [{ source: "life2film", key: "/", page_views: 5, engaged: 1 }],
+      })),
+    ));
+    const res = await run("/v1/rollup?day=2026-12-01");
+    expect(await res.json()).toMatchObject({ day: "2026-12-01", sources: 1, pages: { day: "2026-12-01", rows: 1 } });
+    const { results } = await env.STORES.prepare("SELECT day, path, page_views FROM page_daily WHERE provider = 'own'").all();
+    expect(results).toEqual([{ day: "2026-12-01", path: "/", page_views: 5 }]);
+  });
+
+  /** A key made here: the token request must sign, and nobody checks the signature. */
+  async function account() {
+    const pair = (await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+      true,
+      ["sign", "verify"],
+    )) as CryptoKeyPair;
+    const der = new Uint8Array((await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer);
+    return { GOOGLE_SA_EMAIL: "sa@example.com", GOOGLE_SA_KEY: btoa(String.fromCharCode(...der)) };
+  }
+
+  it.each(["/v1/search/sync", "/v1/ga/sync"])("%s?from= refills from that day", async (path) => {
+    const asked = new Set<string>();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("oauth2")) return new Response(JSON.stringify({ access_token: "t" }));
+      const day = /"startDate":"([\d-]+)"/.exec(String(init?.body ?? ""))?.[1];
+      if (day !== undefined) asked.add(day);
+      return new Response(
+        JSON.stringify(day === undefined ? { siteEntry: [{ siteUrl: "https://life2film.com/", permissionLevel: "siteOwner" }] } : {}),
+      );
+    }));
+    const res = await run(`${path}?from=2026-09-01`, await account());
+    expect(res.status).toBe(200);
+    expect([...asked].sort().slice(0, 10)).toEqual(Array.from({ length: 10 }, (_, i) => `2026-09-${String(i + 1).padStart(2, "0")}`));
+    expect(((await res.json()) as { notes: string[] }).notes.join()).toContain("call again with from=2026-09-11");
+  });
+
+  it.each(["/v1/search/sync", "/v1/ga/sync"])("%s refuses a from that is not a day", async (path) => {
+    for (const from of ["last-week", "2026-13-45", "2026-02-31"]) {
+      const res = await run(`${path}?from=${from}`);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ error: "bad_day" });
+    }
   });
 });

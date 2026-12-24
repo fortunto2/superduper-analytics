@@ -12,14 +12,14 @@
 import { Hono, type Context } from "hono";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { accessIdentity, sameSecret } from "./access";
-import { MAX_WINDOW_DAYS } from "./days";
+import { MAX_WINDOW_DAYS, utcDay } from "./days";
 import { deriveAnon } from "./anon";
 import { buildFeed } from "./feed";
 import { DASHBOARD } from "./dashboard";
-import { ingest } from "./ingest";
+import { edgeBotReason, HOOK_ONLY_NAMES, ingest, uaKind } from "./ingest";
 import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mailroom";
 import { isRegisteredOrigin } from "./registry";
-import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS } from "./open";
+import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS, type OpenReport } from "./open";
 import { handleMcp } from "./mcp";
 import { goEvent, goTarget } from "./go";
 import { optOutPage } from "./me";
@@ -71,6 +71,20 @@ const MAX_BODY_BYTES = 1_000_000;
 export function isInternal(list: string | undefined, ip: string | undefined): boolean {
   if (list === undefined || list === "" || ip === undefined) return false;
   return list.split(",").some((entry) => entry.trim() === ip);
+}
+
+/** The one address every Worker's cross-zone fetch arrives from, whoever owns the Worker. */
+const WORKERS_EGRESS_IP = "2a06:98c0:3600::103";
+
+/**
+ * Whose allowance a batch on /e spends: the address it came from. Our sites' servers all arrive
+ * from the one Workers address, so there the zone in `cf-worker` (set by Cloudflare on every
+ * Worker subrequest) tells them apart; otherwise one busy site, or a stranger's Worker, would
+ * spend the allowance of them all. From any other address that header is only a claim: ignored.
+ */
+function senderKey(c: Context<{ Bindings: Bindings }>): string | undefined {
+  const ip = c.req.header("cf-connecting-ip");
+  return ip === WORKERS_EGRESS_IP ? `${ip} ${c.req.header("cf-worker") ?? ""}` : ip;
 }
 
 /** A week is the question that gets asked; anything else is an explicit `?days=`. */
@@ -276,10 +290,13 @@ app.get("/open", (c) => {
 
 app.get("/open.json", (c) =>
   throughCache(c, "public", async () => {
-    const response = c.json(await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now()));
+    // AI-NOTE: `unavailable` joins OpenReport with fix/E-report-queries; drop the `&` once merged.
+    const report: OpenReport & { unavailable?: true } = await buildOpenReport(c.env, OPEN_WINDOW_DAYS, Date.now());
+    const response = c.json(report);
     // Anyone may read it — that is the point — so anyone may fetch it from their own page too.
     response.headers.set("access-control-allow-origin", "*");
-    return { response, seconds: OPEN_CACHE_SECONDS };
+    // A refused store is an answer to repeat for seconds, not for a quarter of an hour.
+    return { response, seconds: report.unavailable ? PARTIAL_CACHE_SECONDS : OPEN_CACHE_SECONDS };
   }),
 );
 
@@ -296,7 +313,11 @@ app.get("/open.json", (c) =>
 app.get("/dashboard", (c) => {
   c.header("content-type", "text/html; charset=utf-8");
   c.header("cache-control", "private, no-store");
-  return c.body(DASHBOARD);
+  // The page draws paths that strangers sent. It escapes them; this is for the day it forgets:
+  // markup that got through cannot run, because only the page's own script knows the nonce.
+  const nonce = crypto.randomUUID();
+  c.header("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`);
+  return c.body(DASHBOARD.replace("<script>", `<script nonce="${nonce}">`));
 });
 
 /** Links that stop counting the owner, one per site. Under /dashboard so Access guards it too. */
@@ -364,10 +385,20 @@ app.get("/sda.js", (c) => {
 app.get("/go/:source/:ct", (c) => {
   const target = goTarget(c.req.param("source"), c.req.param("ct"));
   if (!target) return c.text("unknown app", 404);
-  if (!isInternal(c.env.INTERNAL_IPS, c.req.header("cf-connecting-ip"))) {
+  // Hono answers HEAD with this handler too, and nobody opens a link with a HEAD.
+  if (c.req.method === "GET" && !isInternal(c.env.INTERNAL_IPS, c.req.header("cf-connecting-ip"))) {
+    const userAgent = c.req.header("user-agent");
+    // A tap comes from a browser, so it is judged as one here: `server` events are not, and the
+    // preview fetchers and mail scanners that open every link were stored as people.
+    const auto =
+      uaKind("web", userAgent) === "bot" ||
+      edgeBotReason({
+        asn: c.req.raw.cf?.asn as number | undefined,
+        acceptLanguage: c.req.header("accept-language") ?? "",
+      }) !== undefined;
     const result = ingest(
-      { events: [goEvent(c.req.param("source"), target.ct)] },
-      { now: Date.now(), userAgent: c.req.header("user-agent"), country: c.req.header("cf-ipcountry") },
+      { events: [{ ...goEvent(c.req.param("source"), target.ct), auto }] },
+      { now: Date.now(), userAgent, country: c.req.header("cf-ipcountry") },
     );
     if (result.ok) writeEvents(c.env.EVENTS, result.events);
   }
@@ -379,6 +410,14 @@ app.post("/e", async (c) => {
   const declared = Number(c.req.header("content-length") ?? 0);
   if (declared > MAX_BODY_BYTES) {
     return c.json({ error: "body_too_large", limit: MAX_BODY_BYTES }, 413);
+  }
+
+  // Before the parse, so a flood costs no CPU. No address (local dev, replays) means no limit,
+  // and a limiter that fails lets the batch in: losing real events is worse than a few fake ones.
+  const sender = senderKey(c);
+  if (sender !== undefined) {
+    const { success } = await c.env.INGEST_LIMIT.limit({ key: sender }).catch(() => ({ success: true }));
+    if (!success) return c.json({ error: "rate_limited" }, 429);
   }
 
   // Read as text and parse by hand rather than c.req.json(): navigator.sendBeacon sends
@@ -430,6 +469,8 @@ app.post("/e", async (c) => {
   }
 
   if (!result.ok) return c.json(result.body, result.status);
+  const reserved = result.events.find((e) => HOOK_ONLY_NAMES.has(e.name));
+  if (reserved) return c.json({ error: "reserved_name", name: reserved.name }, 403);
 
   // Not a visitor: a preview deploy, a dev server, or the tag pasted somewhere it does not
   // belong. Checked AFTER validation so a misconfigured site still gets a real error about a
@@ -615,21 +656,44 @@ app.get("/v1/stores", async (c) => {
  * job nobody can debug — and because the first run after configuring the key should be a
  * deliberate act with its output on screen, not a surprise at 05:00.
  */
-app.post("/v1/search/sync", async (c) => {
-  return c.json(await syncSearchConsole(c.env, Date.now()));
-});
+app.post("/v1/search/sync", (c) => refill(c, (from) => syncSearchConsole(c.env, Date.now(), from)));
 
 /** То же для GA4: прогнать сейчас и увидеть ответ, а не ждать до утра. */
-app.post("/v1/ga/sync", async (c) => {
-  return c.json(await syncGoogleAnalytics(c.env, Date.now()));
-});
+app.post("/v1/ga/sync", (c) => refill(c, (from) => syncGoogleAnalytics(c.env, Date.now(), from)));
+
+/**
+ * `?from=YYYY-MM-DD` goes back for days an older run missed: ten of them a call, and the notes
+ * name the next `from`. Checked here, because further in a day that does not exist is a bare 500.
+ */
+async function refill(
+  c: Context<{ Bindings: Bindings }>,
+  sync: (from: string | undefined) => Promise<object>,
+): Promise<Response> {
+  const from = c.req.query("from");
+  if (from !== undefined && !isDay(from)) {
+    return c.json({ error: "bad_day", message: "from must be a calendar day, YYYY-MM-DD" }, 400);
+  }
+  return c.json(await sync(from));
+}
+
+/** A day that exists: February 31st parses, and comes back as March. */
+function isDay(text: string): boolean {
+  const ms = Date.parse(`${text}T00:00:00Z`);
+  return Number.isFinite(ms) && utcDay(ms) === text;
+}
 
 /** YouTube сейчас. `?from=YYYY-MM-DD` — добрать окно руками; без него джоб сам решает, откуда. */
 app.post("/v1/youtube/sync", async (c) => c.json(await syncYoutube(c.env, Date.now(), c.req.query("from"))));
 
-/** Свернуть сутки сейчас. `?day=YYYY-MM-DD` — для добора пропущенных дней, пока они живы. */
+/**
+ * Свернуть сутки сейчас: итоги и страницы, как ночью. `?day=YYYY-MM-DD` — для добора пропущенных
+ * дней, пока они живы.
+ */
 app.post("/v1/rollup", async (c) => {
-  return c.json(await rollupDay(c.env, Date.now(), c.req.query("day")));
+  const now = Date.now();
+  const day = c.req.query("day");
+  const [totals, pages] = await Promise.all([rollupDay(c.env, now, day), rollupPages(c.env, now, day)]);
+  return c.json({ ...totals, pages });
 });
 
 app.post("/v1/stores/sync", async (c) => {

@@ -44,13 +44,33 @@ const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 const MAX_REPORTED_ISSUES = 10;
 
 /**
+ * What only the signed webhook may report: what happened to our emails. `/e` is open to anyone,
+ * so there these names are refused. The list is hooks/mailroom.ts's own (a test compares them),
+ * and not every `email_*`: `email_captured` is a goal life2film.com sends from its form.
+ */
+export const HOOK_ONLY_NAMES: ReadonlySet<string> = new Set([
+  "email_sent",
+  "email_delivered",
+  "email_delayed",
+  "email_opened",
+  "email_clicked",
+  "email_bounced",
+  "email_complained",
+  "email_unsubscribed",
+  "email_suppressed",
+  "email_failed",
+]);
+
+/**
  * Heuristic, and named as one. Cloudflare's real bot score lives in
  * `request.cf.botManagement`, which is Enterprise-only, so this is what we get.
  */
 // meta-* named on purpose: meta-webindexer/1.1 (Meta AI search) renders JS in Chrome and was
 // caught only by «crawler» in its docs URL — 436 of rustman's 558 «people-days» 19–25 Nov 2026.
+// No bare «telegram»: its Android in-app browser says Telegram-Android/, and that is a person.
+// The preview fetcher is TelegramBot and is caught by «bot».
 const BOT_UA =
-  /bot|crawl|spider|slurp|headless|preview|monitor|curl|wget|python-requests|facebookexternalhit|facebookcatalog|meta-webindexer|meta-externalagent|meta-externalads|whatsapp|telegram/i;
+  /bot|crawl|spider|slurp|headless|preview|monitor|curl|wget|python-requests|facebookexternalhit|facebookcatalog|meta-webindexer|meta-externalagent|meta-externalads|whatsapp/i;
 
 /**
  * Autonomous systems that are clouds and hosting, not homes or offices. A person does not
