@@ -188,14 +188,14 @@ var label=function(src){ return SITE_NAME[src]||src };
 // A source name links to its own site. No address, no link: an app has no site, and a link to
 // nowhere is worse than plain text.
 var goLink=function(src,label){var u=SITE_URL[src];
-  return u?'<a href="'+u+'" target="_blank" rel="noopener" class="golink">'+esc(label)+'</a>':esc(label)};
+  return u?'<a href="'+esc(u)+'" target="_blank" rel="noopener" class="golink">'+esc(label)+'</a>':esc(label)};
 // A path links to the page, but only when exactly one source has it: "/" and "/about" live on
 // every site, and guessing which was meant would send you to the wrong one.
 var pageLink=function(srcs,path){
   if(srcs.length!==1||String(path).charAt(0)!=='/') return esc(path);
   var u=SITE_URL[srcs[0]]; if(!u) return esc(path);
   var base=u.charAt(u.length-1)==='/'?u.slice(0,-1):u;
-  return '<a href="'+base+path+'" target="_blank" rel="noopener" class="golink">'+esc(path)+'</a>'};
+  return '<a href="'+esc(base+path)+'" target="_blank" rel="noopener" class="golink">'+esc(path)+'</a>'};
 var GSC=function(url){
   return 'https://search.google.com/search-console/performance/search-analytics?resource_id='+
     // Без регулярки: обратный слэш в шаблонной строке схлопывается и ломает её.
@@ -213,10 +213,16 @@ var CFZ=function(zone,page){ return 'https://dash.cloudflare.com/?to=/:account/'
  */
 function picked(){ return new URLSearchParams(location.search).get('p')||'' }
 
+// Every product this window knows. The archive counts too: past 90 days it is the only one left,
+// and a product missing from the event store has not stopped existing.
+function productIds(o){
+  return o.stats.sources.concat(o.history||[]).map(function(r){return r.source})
+    .filter(function(v,i,a){return a.indexOf(v)===i}).sort()
+}
+
 function pickerHtml(o,cur){
-  var ids=o.stats.sources.map(function(r){return r.source}).filter(function(v,i,a){return a.indexOf(v)===i}).sort();
   var h='<div class="picker"><a class="chip'+(cur?'':' on')+'" href="'+link('')+'">All products</a>';
-  ids.forEach(function(id){
+  productIds(o).forEach(function(id){
     h+='<a class="chip'+(cur===id?' on':'')+'" href="'+link(id)+'">'+esc(label(id))+'</a>'});
   return h+'</div>'
 }
@@ -235,8 +241,8 @@ function render(o){
   st.sources.forEach(function(r){ if(r.url) SITE_URL[r.source]=r.url;
     if(r.name) SITE_NAME[r.source]=r.name });
   var cur=picked();
+  if(productIds(o).indexOf(cur)<0) cur='';
   var rows=st.sources.filter(function(r){return !cur||r.source===cur});
-  if(cur&&!rows.length) cur='';
   var sum=function(f){return rows.reduce(function(a,r){return a+f(r)},0)};
   document.getElementById('win').textContent='· last '+st.window_days+(st.window_days===1?' day':' days');
 
@@ -266,7 +272,7 @@ function render(o){
     tile('Engaged',fmt(engaged),'scrolled, clicked or typed')+
     tile('Bot events',fmt(bots),botShare+'% of everything received')+
     (cur?tile('Product',esc(label(cur)),'one of '+o.sites_total+' registered')
-        :tile('Counters live',o.sites_reporting+' / '+o.sites_total,'registered sites'))+
+        :st.beyond_retention?'':tile('Counters live',o.sites_reporting+' / '+o.sites_total,'registered sites'))+
   '</div>';
 
   // Агенты живут в другом окне — сутки, потолок бесплатного тарифа у этого датасета. Число
@@ -292,7 +298,8 @@ function render(o){
 
   // Покрытие и агенты — про зону целиком, а не про продукт: на одном домене их живёт несколько,
   // и показывать зонное число рядом с именем одного продукта значит приписать ему чужое.
-  if(!cur){
+  // Past retention our column is zero for every zone, which would read as "no counter" everywhere.
+  if(!cur&&!st.beyond_retention){
   h+='<div class="card"><h2>Counter coverage</h2>';
   if(!o.edge_available) h+='<p class="empty">Cloudflare edge analytics unavailable — coverage cannot be judged.'+
     ((o.zone_failures||[]).length?' '+esc(o.zone_failures[0].unavailable):'')+'</p>';
@@ -503,15 +510,14 @@ function render(o){
     var sch=sdaChart((o.search_daily||[]).filter(function(r){return !cur||r.source===cur}),esc,fmt);
     if(sch.svg) h+='<p class="sub" style="margin:18px 0 6px">Impressions per day</p>'+
       '<div class="chart">'+sch.svg+'</div>'+sch.legend;
+    var gscHost=(o.stats.sources.find(function(r){return r.source===cur})||{}).domain;
     h+='<p class="sub" style="margin:14px 0 0">From Google Search Console, '+
       'lagging two to three days \u2014 the window here is shifted back to match, not truncated. '+
       'Position is averaged WEIGHTED by impressions: one impression at rank 90 would otherwise '+
       'drag a site down as hard as three hundred at rank 4. Amber CTR marks a query that ranks '+
       'in the top twenty and still gets almost no clicks \u2014 that is a title and description '+
       'problem, which is the cheapest work on this page.'+
-      (cur?' '+srcLink(GSC((o.stats.sources.find(function(r){return r.source===cur})||{}).domain?
-        'https://'+o.stats.sources.find(function(r){return r.source===cur}).domain:'https://'+cur),
-        'Open in Search Console'):'')+'</p></div>';
+      (gscHost?' '+srcLink(GSC('https://'+gscHost),'Open in Search Console'):'')+'</p></div>';
   }
 
   h+=half('Where in the world',st.countries,'Country',
