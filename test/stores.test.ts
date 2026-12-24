@@ -12,7 +12,7 @@ import { buildPagesQuery, buildQuery } from "../src/stats";
 import { parseSalesReport, rowsSalesWrites } from "../src/stores/appstore";
 import { readCampaigns, readTotals, readSync, writeRows, writeSync } from "../src/stores/db";
 import { dayBefore, daysBetween, storeWindow, utcDay, type StoreRow } from "../src/stores/schema";
-import { onAppStore } from "../src/stores/sync";
+import { onAppStore, syncAppStore } from "../src/stores/sync";
 import { APPS } from "../src/registry.generated";
 
 /** The real header, in Apple's order, so a positional reader would pass and a named one earns it. */
@@ -476,5 +476,39 @@ describe("a night the rollup missed", () => {
       { day: "2026-11-19", source: "miralinka", provider: "own", page_views: 5005 },
       { day: "2026-11-19", source: "miralinka", provider: "ga4", page_views: 4900 },
     ]));
+  });
+});
+
+describe("a night Apple refused every day of the sales report", () => {
+  const NIGHT = Date.UTC(2026, 11, 24, 5, 0);
+  let keys: { ASC_KEY_ID: string; ASC_ISSUER_ID: string; ASC_PRIVATE_KEY: string; ASC_VENDOR_NUMBER: string };
+
+  beforeEach(async () => {
+    for (const table of ["store_daily", "store_sync"]) await env.STORES.exec(`DROP TABLE IF EXISTS ${table}`);
+    for (const statement of schemaSql.replace(/--[^\n]*/g, "").split(";")) {
+      const sql = statement.trim();
+      if (sql !== "") await env.STORES.exec(`${sql.replace(/\s+/g, " ")};`);
+    }
+    // A throwaway key: the job signs a real token before it asks for anything.
+    const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+    const der = new Uint8Array((await crypto.subtle.exportKey("pkcs8", pair.privateKey)) as ArrayBuffer);
+    const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...der))}\n-----END PRIVATE KEY-----`;
+    keys = { ASC_KEY_ID: "k", ASC_ISSUER_ID: "i", ASC_PRIVATE_KEY: pem, ASC_VENDOR_NUMBER: "1" };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("FORBIDDEN_ERROR", { status: 403 })));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const synced = async () =>
+    (await env.STORES.prepare("SELECT DISTINCT through, ran, note FROM store_sync WHERE provider = 'appstore'").all()).results;
+
+  it("leaves the refusal on record on the very first run, and the next run starts from the same day", async () => {
+    await syncAppStore({ ...keys, STORES: env.STORES }, NIGHT);
+    expect(await synced()).toEqual([{ through: "2026-11-22", ran: NIGHT, note: expect.stringContaining("403 FORBIDDEN_ERROR") }]);
+  });
+
+  it("holds the watermark where the last good night left it", async () => {
+    await writeSync(env.STORES, "appstore", new Map(onAppStore(APPS).map((a) => [a.id as string, "2026-12-20"])), 1);
+    await syncAppStore({ ...keys, STORES: env.STORES }, NIGHT);
+    expect(await synced()).toEqual([{ through: "2026-12-20", ran: NIGHT, note: expect.stringContaining("403") }]);
   });
 });

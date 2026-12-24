@@ -123,17 +123,18 @@ export async function syncAppStore(
     lastGood = day;
   }
 
-  if (lastGood !== "") {
-    // One watermark per source, all the same day: the report is per-vendor, so either every app
-    // in it is current or none is.
-    await writeSync(
-      env.STORES,
-      "appstore",
-      new Map([...storeIdToSource.values()].map((id) => [id, lastGood])),
-      now,
-      notes.join("; ").slice(0, 500),
-    );
-  }
+  // One watermark per source, all the same day: the report is per-vendor, so either every app
+  // in it is current or none is. A run where Apple refused every day is on record too, with the
+  // watermark held where it was: without a row, the first night after the vendor number was set
+  // (24 Dec 2026) failed and nothing anywhere said so.
+  const through = lastGood !== "" ? lastGood : (furthest ?? dayBefore(from, 1));
+  await writeSync(
+    env.STORES,
+    "appstore",
+    new Map([...storeIdToSource.values()].map((id) => [id, through])),
+    now,
+    notes.join("; ").slice(0, 500),
+  );
 
   return { provider: "appstore", days: days.length, rows, skipped, from, to, notes };
 }
