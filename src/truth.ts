@@ -156,16 +156,34 @@ export function truthFindings(input: TruthInput): Finding[] {
   const reached = new Set(
     recent.filter((s) => daysApart(s.through, input.today) <= STUCK_DAYS).map((s) => `${family(s.provider)} ${s.source}`),
   );
+  // No witness: the Sales job writes its row on every run since 796c6e9, refused days included, so
+  // no row means it never started or threw. 24 Dec 2026: the vendor number was most likely stored
+  // empty, and two quiet apps read as stuck. One finding names the job instead of blaming the apps.
+  const witnessless = !salesCurrent && !recent.some((s) => s.provider === "appstore");
+  const unjudged = new Set<string>();
   for (const s of recent) {
     const behind = daysApart(s.through, input.today);
     if (behind <= STUCK_DAYS) continue;
     if (reached.has(`${family(s.provider)} ${s.source}`)) continue;
+    if (family(s.provider) === "appstore" && witnessless) {
+      unjudged.add(s.source);
+      continue;
+    }
     const sold = lastSale.get(s.source);
     if (family(s.provider) === "appstore" && salesCurrent && sold !== undefined && sold <= s.through) continue;
     out.push({
       rule: "sync-stuck",
       subject: `${s.provider} ${s.source}`,
       detail: `ran ${s.ran} but holds data only through ${s.through} (${Math.round(behind)} days behind)`,
+    });
+  }
+  if (unjudged.size > 0) {
+    out.push({
+      rule: "sync-error",
+      subject: "appstore",
+      detail:
+        `the Sales report job left no row, so quiet and stuck look alike for ${[...unjudged].sort().join(", ")}: ` +
+        "ASC_VENDOR_NUMBER is missing or empty, or the job threw",
     });
   }
 

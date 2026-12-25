@@ -93,8 +93,20 @@ describe("does the data lie", () => {
     const sold = { ...quiet, sales: [...clean.sales, { source: "carettafriends", last: "2026-10-25" }] };
     expect(rules(sold)).toEqual(["sync-stuck"]);
     // A sales feed that is itself behind witnesses nothing.
-    const stale = { ...quiet, sales: [{ source: "life2film", last: "2026-10-20" }, { source: "carettafriends", last: "2026-10-18" }] };
-    expect(rules(stale)).toEqual(["sync-stuck"]);
+    const job = { provider: "appstore", source: "life2film", through: "2026-11-03", ran: "2026-11-04", note: "" };
+    const old = [{ source: "life2film", last: "2026-10-20" }, { source: "carettafriends", last: "2026-10-18" }];
+    expect(rules({ ...quiet, syncs: [...quiet.syncs, job], sales: old })).toEqual(["sync-stuck"]);
+  });
+
+  it("names the silent Sales job, not the quiet apps, when the witness left no row (24 Dec 2026)", () => {
+    const app = (source: string) => ({ provider: "appstore-downloads", source, through: "2026-10-20", ran: "2026-11-04", note: "" });
+    const input = { ...clean, syncs: [...clean.syncs, app("facealarm"), app("currencypal")], sales: [] };
+    expect(truthFindings(input)).toMatchObject([
+      { rule: "sync-error", subject: "appstore", detail: expect.stringContaining("currencypal, facealarm: ASC_VENDOR_NUMBER") },
+    ]);
+    // Another provider's stuck job keeps its own line.
+    const web = { provider: "search-console", source: "rusty", through: "2026-10-20", ran: "2026-11-04", note: "" };
+    expect(rules({ ...input, syncs: [...input.syncs, web] })).toEqual(["sync-stuck", "sync-error"]);
   });
 
   it("flags our counter and GA4 apart by more than a factor of two, and only then", () => {
@@ -178,6 +190,8 @@ describe("what make truth asks D1", () => {
     const syncs = [
       { provider: "appstore-downloads", source: "live2play", through: "2026-10-08", ran: "2026-11-04", note: "" },
       { provider: "appstore-downloads", source: "life2film", through: "2026-11-03", ran: "2026-11-04", note: "" },
+      // The Sales job ran: with no row at all the finding would be about the job, not the app.
+      { provider: "appstore", source: "life2film", through: "2026-11-03", ran: "2026-11-04", note: "" },
     ];
     const findings = async () => {
       const { results } = await env.STORES.prepare(sql[4]!).all();
