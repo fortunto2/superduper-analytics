@@ -87,7 +87,7 @@
 
 /** Bumped when the served snippet changes. It is the ETag, so a stale browser revalidates
  * with a 304 instead of downloading the string again — see the /sda.js route. */
-export const SNIPPET_VERSION = "9";
+export const SNIPPET_VERSION = "10";
 
 /** An hour: long enough to be free in practice, short enough that a fix lands the same day. */
 export const SNIPPET_CACHE_SECONDS = 3600;
@@ -162,7 +162,7 @@ push("js_error",undefined,undefined,{kind:kind,message:msg.slice(0,1000),stack:s
 if(!s||s.dataset.errors!="off"){
 w.addEventListener("error",function(e){
 var t=e.target,u,er=e.error;
-if(t&&t!=w&&t.tagName){u=t.currentSrc||t.src||t.href;return u&&rep("resource",t.tagName.toLowerCase()+" failed to load: "+u.replace(own,""),"",u)}
+if(t&&t.tagName){u=matchMedia(t.media||"").matches&&(t.currentSrc||t.src||t.href);return u&&rep("resource",t.tagName.toLowerCase()+" failed to load: "+u.replace(own,""),"",u)}
 rep("error",em(er,e.message),er&&er.stack,e.filename)
 },true);
 w.addEventListener("unhandledrejection",function(e){var r=e.reason;rep("rejection",em(r,String(r)),r&&r.stack)})

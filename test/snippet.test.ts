@@ -174,6 +174,8 @@ function run(
       },
     },
     alert: (m: string) => alerts.push(m),
+    // A wide desktop screen.
+    matchMedia: (query: string) => ({ matches: !query.includes("max-width") }),
   };
 
   // eslint-disable-line no-new-func -- the point of the test is to execute the shipped text
@@ -543,6 +545,14 @@ describe("catching what breaks on the page", () => {
     const errs = errorsOf(sent);
     expect(errs).toHaveLength(1);
     expect(errs[0]?.error).toMatchObject({ kind: "resource", message: "img failed to load: /img/hero.webp" });
+  });
+
+  it("does not call a <source> broken when its media query passed it over — the browser fires the same error", () => {
+    const { sent, hide, fire } = run("shikhans");
+    fire("error", { target: { tagName: "SOURCE", src: "https://example.com/film-720.mp4", media: "(max-width: 800px)" } });
+    fire("error", { target: { tagName: "SOURCE", src: "https://example.com/film-1080.mp4", media: "(min-width: 801px)" } });
+    hide();
+    expect(errorsOf(sent).map((e) => e.error?.message)).toEqual(["source failed to load: /film-1080.mp4"]);
   });
 
   it("drops extensions, other origins and the opaque 'Script error.'", () => {

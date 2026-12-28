@@ -343,6 +343,8 @@ export function ingest(body: unknown, edge: EdgeContext): IngestResult {
     // A saved copy cannot load its scripts from file://, so every visit there is a burst of
     // resource errors that say nothing about the site: the use is counted, its errors are not.
     if (event.error && cleanPath(event.path)?.startsWith(SAVED_COPY_PREFIX)) continue;
+    // Firefox for iOS breaks its own injected script on every site; there is nothing of ours to fix.
+    if (event.error?.message.includes("__firefox__")) continue;
 
     const props_json = canonicalJson(event.props);
     const metrics_json = canonicalJson(event.metrics);

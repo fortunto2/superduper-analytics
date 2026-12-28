@@ -95,6 +95,18 @@ describe("ingest", () => {
     expect(view?.fingerprint).toBeUndefined();
   });
 
+  it("counts the page but not the script Firefox for iOS injects and breaks in it", () => {
+    const result = ingest(
+      { events: [
+        { source: "life2film", platform: "web", name: "js_error", error: { kind: "error", message: "ReferenceError: Can't find variable: __firefox__" } },
+        { source: "life2film", platform: "web", name: "page_viewed" },
+      ] },
+      { now: 1_781_524_800_000, userAgent: "Mozilla/5.0 FxiOS/140" },
+    );
+    if (!result.ok) throw new Error(JSON.stringify(result.body));
+    expect(result.events.map((e) => e.name)).toEqual(["page_viewed"]);
+  });
+
   it("refuses an error kind it does not know", () => {
     const result = ingest(
       { events: [{ source: "life2film", platform: "web", name: "js_error", error: { kind: "panic", message: "x" } }] },
