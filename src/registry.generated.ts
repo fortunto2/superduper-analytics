@@ -120,6 +120,7 @@ export const MARKETING_CHANNELS: readonly {
   { id: "tg-superduperai", platform: "telegram", name: "SuperDuperAi (Telegram)", utmSource: "tg_superduperai", referrers: [], products: ["superduperai"] },
   { id: "x-life2film", platform: "x", name: "X @life2film", utmSource: "x", referrers: ["t.co","x.com"], products: ["life2film","superduperai"] },
   { id: "yt-life2film", platform: "youtube", name: "Life2Film", utmSource: "yt-life2film", referrers: [], products: ["life2film"] },
+  { id: "yt-starlapse", platform: "youtube", name: "Starlapse", utmSource: "yt-starlapse", referrers: [], products: ["starlapse"] },
   { id: "yt-superduperai", platform: "youtube", name: "SuperDuperAI", utmSource: "yt-superduperai", referrers: [], products: ["superduperai"] },
   { id: "yt-superduperstartup", platform: "youtube", name: "SuperDuperStartup", utmSource: "yt-superduperstartup", referrers: [], products: ["rustman","superduperai"] },
   { id: "yt-superrustyai", platform: "youtube", name: "SuperRustyAI", utmSource: "yt-superrustyai", referrers: [], products: ["rustman","superduperai"] },

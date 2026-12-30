@@ -294,6 +294,14 @@ channels:
     url: https://www.youtube.com/@life2film
     lang: en
     products: [life2film]
+  - id: yt-starlapse
+    platform: youtube
+    name: Starlapse
+    handle: "@StarlapseApp"
+    channel_id: UCIFe1O0sUJ0UKnC__wB8PoA
+    url: https://www.youtube.com/@StarlapseApp
+    lang: en
+    products: [starlapse]
   # The YouTube app drops the referrer; youtube.com and m.youtube.com cannot tell our channels
   # apart, so they belong to no single channel. Every description link carries
   # utm_source=youtube&utm_campaign=youtube-<video id> (yt_upload.py), and the video says which channel.

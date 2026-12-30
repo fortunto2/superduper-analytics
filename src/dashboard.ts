@@ -113,6 +113,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
        открытая страница и MCP не видны ниоткуда, и через месяц о них не вспомнит никто. -->
   <nav class="links">
     <a href="/dashboard/errors" id="errlink">Errors</a>
+    <a href="/dashboard/channels" id="chlink">Channels</a>
     <a href="/dashboard/creators" id="crlink">Creators</a>
     <a href="/open" target="_blank" rel="noopener">Open page &#8599;</a>
     <a href="/mcp" id="mcp" target="_blank" rel="noopener">MCP endpoint &#8599;</a>
@@ -132,6 +133,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
 var tip=document.getElementById('tip'),app=document.getElementById('app'),days=7;
 var key=new URLSearchParams(location.search).get('k');
 if(key)document.getElementById('errlink').href='/dashboard/errors?k='+encodeURIComponent(key);
+if(key)document.getElementById('chlink').href='/dashboard/channels?k='+encodeURIComponent(key);
 if(key)document.getElementById('crlink').href='/dashboard/creators?k='+encodeURIComponent(key);
 var fmt=function(n){return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e4?Math.round(n/1e3)+'k':n.toLocaleString('en-US')};
 var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};

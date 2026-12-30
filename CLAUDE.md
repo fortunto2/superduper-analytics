@@ -55,8 +55,9 @@ src/stats.ts         reads the hot store over the SQL API. Never writes; сюд�
 src/retention.ts     возвраты в приложениях, D1/D3/D7. Веб сюда не попадает никогда
 src/conversion.ts    цель ÷ просмотры той же страницы — «что улучшать»
 src/errors/          ошибки: fingerprint (скраб + отпечаток на краю), store (D1, 30 дней), page (/dashboard/errors). MCP `errors`
-src/creators/        мини-CRM креаторов и каналы, за которыми следим: store (D1), page (/dashboard/creators). Строки пишет ежедневный джоб оператора
-src/pages/style.ts   общий вид страниц под /dashboard
+src/creators/        мини-CRM креаторов: store (D1), page (/dashboard/creators). Строки пишет ежедневный джоб оператора, статус можно поставить руками
+src/reach/           наши каналы (реестр `channels:`) и чужие, за которыми следим: суточные замеры, /dashboard/channels
+src/pages/           общий вид и общий скрипт страниц под /dashboard
 src/network.ts       переходы между нашими продуктами: кто кого кормит
 src/stores/analytics-reports.ts  установки, УДАЛЕНИЯ и сессии от Apple. Асинхронный API в четыре шага
 src/stores/          what Apple and Google report: exact daily totals, in D1, not in AE

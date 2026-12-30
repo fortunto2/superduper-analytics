@@ -22,7 +22,7 @@ place = [
   { glob = "cli/*", who = "make gen, check, replay, the snippet budget (Makefile)", whose = "tool" },
   { glob = "test/__snapshots__/*.snap", who = "vitest snapshots", whose = "engine" },
   { glob = "test/*", who = "vitest (make test)", whose = "engine" },
-  { glob = "test/creators/*.test.ts", who = "vitest (make test)", whose = "engine" },
+  { glob = "test/*/*.test.ts", who = "vitest (make test)", whose = "engine" },
   { glob = "docs/plan/**", who = "solo:build: plan tracks", whose = "docs" },
   { glob = "docs/*.md", who = "people and agents (CLAUDE.md names the PRD, ARCHITECTURE, roadmap, install)", whose = "docs" },
   { glob = "home.png", who = "nobody names it: a dashboard screenshot left at the root (candidate: README or delete)", whose = "docs" },

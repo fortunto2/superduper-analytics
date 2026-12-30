@@ -41,6 +41,9 @@ import { syncYoutube, YT_CRON } from "./youtube/sync";
 import { CREATORS_PAGE } from "./creators/page";
 import { isStage, markCreator, readCreators } from "./creators/store";
 import { ERRORS_PAGE } from "./errors/page";
+import { CHANNELS_PAGE } from "./reach/page";
+import { readChannels } from "./reach/store";
+import { fetchChannels } from "./channels";
 import { pruneErrors, readErrors, recordErrors } from "./errors/store";
 import type { EnrichedEvent } from "./schema";
 
@@ -346,14 +349,16 @@ app.get("/dashboard/errors", (c) => {
   return c.body(ERRORS_PAGE);
 });
 
-/** Creators and watched channels: src/creators/. The page draws other people's titles, hence the nonce. */
-app.get("/dashboard/creators", (c) => {
-  c.header("content-type", "text/html; charset=utf-8");
-  c.header("cache-control", "private, no-store");
-  const nonce = crypto.randomUUID();
-  c.header("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`);
-  return c.body(CREATORS_PAGE.replace("<script>", `<script nonce="${nonce}">`));
-});
+/** Creators and channels: src/creators/, src/reach/. They draw other people's titles, hence the nonce. */
+for (const [path, page] of [["/dashboard/creators", CREATORS_PAGE], ["/dashboard/channels", CHANNELS_PAGE]] as const) {
+  app.get(path, (c) => {
+    c.header("content-type", "text/html; charset=utf-8");
+    c.header("cache-control", "private, no-store");
+    const nonce = crypto.randomUUID();
+    c.header("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`);
+    return c.body(page.replace("<script>", `<script nonce="${nonce}">`));
+  });
+}
 
 /** The old address, kept working: it is in bookmarks and in half this repository's docs. */
 app.get("/", (c) => c.redirect(`/dashboard${new URL(c.req.url).search}`, 302));
@@ -598,7 +603,20 @@ app.get("/v1/errors", async (c) => {
 
 app.get("/v1/creators", async (c) => {
   c.header("cache-control", "private, no-store");
-  return c.json(await readCreators(c.env.STORES));
+  return c.json({ creators: await readCreators(c.env.STORES) });
+});
+
+/** Our channels with their readings, and what each brought in 30 days; `visits` is null when the hot store refused. */
+app.get("/v1/channels", async (c) => {
+  const [channels, brought] = await Promise.all([
+    readChannels(c.env.STORES),
+    fetchChannels(c.env, 30).catch(() => ({ ok: false }) as const),
+  ]);
+  const visits = brought.ok
+    ? Object.fromEntries(brought.report.channels.map((t) => [t.id, { page_views: t.page_views, goals: t.goals }]))
+    : null;
+  c.header("cache-control", "private, no-store");
+  return c.json({ channels, visits });
 });
 
 /** A status set by hand on the page. JSON only: another site's form cannot send it with the owner's cookie. */
