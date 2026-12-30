@@ -82,7 +82,7 @@ export function buildReferrerQuery(dataset: string, days: number): string {
     "ORDER BY views DESC",
     // Своих в этом списке единицы против сотен поисковых, поэтому потолок высокий: обрезать
     // хвост здесь значит потерять как раз редкие внутренние переходы, ради которых всё и есть.
-    "LIMIT 500",
+    `LIMIT ${ROW_CEILING}`,
     "FORMAT JSON",
   ].join("\n");
 }

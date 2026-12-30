@@ -15,7 +15,8 @@ export const MAX_STACK_BYTES = 4096;
 export const MAX_MESSAGE_CHARS = 500;
 
 // 64 is the longest local part there is, and the bound keeps the scan linear on a long run of letters.
-const EMAIL = /[A-Za-z0-9_][A-Za-z0-9._%+'-]{0,63}(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+// Any alphabet here; the browser knows the Latin one, which keeps the counter ASCII and short.
+const EMAIL = /[\p{L}\p{N}_][\p{L}\p{N}._%+'-]{0,63}(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu;
 const JWT = /\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g;
 const BEARER = /\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi;
 // Provider-style secrets: sk_live_…, pk_…, rk_…, xoxb-…, ghp_…, AKIA…
@@ -25,17 +26,18 @@ const KEYLIKE = /\b(?:sk|pk|rk)_[A-Za-z0-9_]{10,}|\bxox[abpr]-[A-Za-z0-9-]{10,}|
 // second half catches what the first cannot see: `?token=…` after a quote or bracket, and the
 // `&token=…` that an older client leaves once it has cut the `?` itself. A raw space ends it: a URL
 // holds none, and past one a value cannot be told from prose.
-// The middle one is a bracket inside a path (`/a(?x`), which a regex literal (`/(?:x)/`) is not.
-const QUERY = /(?<=[^\s('"`[{<])[?#]\S+|[?#](?<=\/\w[^\s?#]*[?#])\S+|[?#&](?!<)[^\s=]{1,128}=\S*/g;
+// `"?abc"` in quotes is a query too, `'#menu'` is a selector.
+// The second one is a bracket inside a path (`/a(?x`), which a regex literal (`/(?:x)/`) is not.
+const QUERY = /(?<=[^\s('"`[{<])[?#]\S+|[?#](?<=\/\w[^\s?#]*[?#])\S+|(?<=['"`])\?\w\S*|[?#&](?!<)[^\s=]{1,128}=\S*/g;
 // Put back after a cut: closing punctuation anywhere, `:line:col` only on a line that is a stack
 // frame. In a message two numbers at the end of a query are part of the query (`?otp=x:123:456`).
 const CLOSERS = /[)\]}>'"`,.;]{0,8}$/;
 const POSITION = /:\d{1,10}:\d{1,10}[)\]}>'"`,.;]{0,8}$/;
-const FRAME_LINE = /^\s*at\s|^[^@\s]*@\S+:\d+:\d+\s*$/;
+const FRAME_LINE = /^\s*at\s|^(?:[^@\s]*|(?:global|module|eval) code)@\S+:\d+:\d+\s*$/;
 
 // The payload of an inline file: a failed preview would store the first bytes of the visitor's photo.
 // To the end of the line, since an inline SVG holds plain spaces.
-const DATA_URL = /\b(data:[\w/+.;=-]{0,100}),.*/i;
+const DATA_URL = /\b(data:(?:[\w;][\w/+.;= -]{0,100})?),.*/i;
 
 function cutQueries(line: string): string {
   const frame = FRAME_LINE.test(line);

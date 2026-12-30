@@ -537,6 +537,12 @@ describe("a night Apple refused every day of the sales report", () => {
     expect(await through()).toEqual(["2026-12-15"]);
   });
 
+  it("is not pulled back by a slower run that finishes last", async () => {
+    await writeSync(env.STORES, "appstore", new Map([["books", "2026-12-23"]]), 2);
+    await writeSync(env.STORES, "appstore", new Map([["books", "2026-12-20"]]), 1);
+    expect(await through()).toEqual(["2026-12-23"]);
+  });
+
   it("records an App Analytics failure on the app it happened to, and never moves its watermark", async () => {
     const [bad, good] = onAppStore(APPS);
     await writeSync(env.STORES, "appstore-downloads", new Map([[bad!.id as string, "2026-12-10"]]), 1);

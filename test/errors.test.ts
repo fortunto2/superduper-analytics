@@ -49,11 +49,14 @@ describe("scrub", () => {
   });
 
   it("knows an address with an apostrophe, a hyphen in its domain or an encoded @", () => {
-    expect(scrub("no o'connor@example.com, 'jane@sub.my-site.com', jane%40example.com")).toBe("no <email>, '<email>', <email>");
+    expect(scrub("no o'connor@example.com, 'jane@sub.my-site.com', jane%40example.com, jane@пример.рф")).toBe("no <email>, '<email>', <email>, <email>");
   });
 
   it("cuts a query after a bracket inside a path, and leaves a regex literal alone", () => {
     expect(scrub("GET https://x.co/a(?SECRET and /a(#SECRET")).toBe("GET https://x.co/a( and /a(");
+    expect(scrub(`GET "?abc123" Unexpected token '?' no '#menu'`)).toBe(`GET "" Unexpected token '?' no '#menu'`);
+    expect(scrub("global code@https://x.co/app.js?v=42:12:5")).toBe("global code@https://x.co/app.js:12:5");
+    expect(scrub("data:image/svg+xml; charset=utf-8,<svg>PRIVATE</svg>")).toBe("data:image/svg+xml; charset=utf-8");
     expect(scrub("Invalid regular expression: /(?<=a)b/: invalid group")).toBe("Invalid regular expression: /(?<=a)b/: invalid group");
   });
 
