@@ -254,13 +254,20 @@ CREATE TABLE IF NOT EXISTS creators (
   handle     TEXT PRIMARY KEY,
   brand      TEXT,              -- which product they applied to or were written for
   network    TEXT,
-  stage      TEXT NOT NULL,     -- found | drafted | sent | replied | agreed | dropped
+  stage      TEXT NOT NULL,     -- one of STAGES in src/creators/store.ts
   stage_at   TEXT NOT NULL,     -- YYYY-MM-DD the stage was recorded
   letter_at  TEXT,              -- YYYY-MM-DD of our first letter; NULL = never written to
   verdict    TEXT,              -- yes | later | ask | rustam
   why        TEXT,
   typical    INTEGER,           -- views the next video will probably get
   asks_usd   INTEGER
+) WITHOUT ROWID;
+
+-- A status set by hand on the page. It wins over `creators` until the daily job has copied it into the log.
+CREATE TABLE IF NOT EXISTS creator_marks (
+  handle TEXT PRIMARY KEY,
+  stage  TEXT NOT NULL,
+  at     INTEGER NOT NULL       -- ms; the job deletes only the mark it has read
 ) WITHOUT ROWID;
 
 -- Channels we watch by hand-picked list, one row a day each. The list is private, so it is not in the registry.

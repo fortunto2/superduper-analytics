@@ -39,7 +39,7 @@ import { storeWindow } from "./stores/schema";
 import { syncAppStore, syncStoreAnalytics } from "./stores/sync";
 import { syncYoutube, YT_CRON } from "./youtube/sync";
 import { CREATORS_PAGE } from "./creators/page";
-import { readCreators } from "./creators/store";
+import { isStage, markCreator, readCreators } from "./creators/store";
 import { ERRORS_PAGE } from "./errors/page";
 import { pruneErrors, readErrors, recordErrors } from "./errors/store";
 import type { EnrichedEvent } from "./schema";
@@ -599,6 +599,15 @@ app.get("/v1/errors", async (c) => {
 app.get("/v1/creators", async (c) => {
   c.header("cache-control", "private, no-store");
   return c.json(await readCreators(c.env.STORES));
+});
+
+/** A status set by hand on the page. JSON only: another site's form cannot send it with the owner's cookie. */
+app.post("/v1/creators/stage", async (c) => {
+  if (!c.req.header("content-type")?.startsWith("application/json")) return c.json({ error: "json_only" }, 415);
+  const body = (await c.req.json().catch(() => null)) as { handle?: unknown; stage?: unknown } | null;
+  if (typeof body?.handle !== "string" || !isStage(body.stage)) return c.json({ error: "bad_request" }, 400);
+  if (!(await markCreator(c.env.STORES, body.handle, body.stage, Date.now()))) return c.json({ error: "no_such_creator" }, 404);
+  return c.body(null, 204);
 });
 
 app.get("/v1/network", (c) =>
