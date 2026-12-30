@@ -150,7 +150,7 @@ history[m]=function(){var r=orig.apply(this,arguments);route();return r}
 w.addEventListener("popstate",route);
 var own=location.origin,allow=(s.dataset.errorsAllow||"").split(","),errs=0,eseen={};
 function ours(u){if(!u)return 1;if(/extension:/.test(u))return 0;var o=u.match(/^[a-z]+:[/][/]([^/]+)/);return !o||o[0]==own||allow.indexOf(o[1])>=0}
-function clean(t){return String(t||"").slice(0,3000).replace(/^( *at .*?[/].*?|[^ @]*( code)?@.*?)[?#].*?(:[0-9]+:[0-9]+[)]?)$/gm,"$1$3").replace(/(data:([a-z0-9;][a-z0-9_/+.;= -]*)?),.*?(:[0-9]+:[0-9]+[)]?)?$/gim,"$1$3").replace(/(([/][a-z0-9][!-"$->@-~]*|[/-~])[?#](?! |$)|(['"])[?](?=[a-z0-9])|[?#&](?!<)[!-<>-~]{1,99}=).*?(?= |$)/gim,"$2$3").replace(/[a-z0-9_][a-z0-9._%+'-]{0,63}(@|%40)[a-z0-9-]+([.][a-z0-9-]+)+/gi,"<email>")}
+function clean(t){return String(t||"").slice(0,3000).replace(/^( *at [^/]*[/][ -"$->@-~]*|[^ @]*( code)?@[ -"$->@-~]*)[?#][^ ]*?(:[0-9]+:[0-9]+[)]?)(?=,? |$)/gm,"$1$3").replace(/(data:([a-z0-9;][a-z0-9_/+.;= -]*)?),.*?(:[0-9]+:[0-9]+[)]?)?$/gim,"$1$3").replace(/(([/][a-z0-9][!-"$->@-~]*|[/-~])[?#](?! |$)|(['"])[?](?=[a-z0-9])|[?#&](?!<)[!-<>-~]{1,99}=).*?(?= |$)/gim,"$2$3").replace(/[a-z0-9_][a-z0-9._%+'-]{0,63}(@|%40)[a-z0-9-]+([.][a-z0-9-]+)+/gi,"<email>")}
 function em(x,f){return x&&x.message?(x.name||"Error")+": "+x.message:f}
 function rep(kind,msg,stack,file){
 msg=clean(msg);stack=clean(stack);

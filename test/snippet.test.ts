@@ -39,16 +39,16 @@ describe("the snippet as shipped", () => {
     );
     const bytes = (await gz.arrayBuffer()).byteLength;
     // 1400 → 2000 on 06.12.2026 with the brotli budget (error capture, see cli/size.mjs).
-    // 2000 → 2150 on 30.12.2026, again with the brotli budget (a query is cut whole, cli/size.mjs).
-    expect(bytes).toBeLessThan(2150);
+    // 2000 → 2160 on 30.12.2026, again with the brotli budget (a query is cut whole, cli/size.mjs).
+    expect(bytes).toBeLessThan(2160);
   });
 
   // 2.5 → 2.75 KB on 30.10.2026 for `?sda=off`, the owner's opt-out (~105 raw bytes). Raised
   // deliberately: brotli, the budget a visitor pays, stayed under its 1200 in `make check`.
   // 2.75 → 4 KB on 06.12.2026 for error capture (~1.25 KB raw, +516 brotli; see cli/size.mjs).
-  // 4096 → 4300 on 30.12.2026, the same change as the two budgets above.
+  // 4096 → 4320 on 30.12.2026, the same change as the two budgets above.
   it("stays near 4 KB raw, so nothing careless creeps in under cover of compression", () => {
-    expect(new TextEncoder().encode(SNIPPET).length).toBeLessThan(4300);
+    expect(new TextEncoder().encode(SNIPPET).length).toBeLessThan(4320);
   });
 
   it("is syntactically valid — it is a string, so nothing else would catch a typo", () => {
@@ -546,15 +546,15 @@ describe("catching what breaks on the page", () => {
 
   it("keeps a frame of a private method, whose name starts with the sign of a fragment", () => {
     const { sent, hide, fire } = run("superduperai");
-    fire("unhandledrejection", { reason: { message: "failed", stack: "Error: failed\n    at #load (https://example.com/a.js?v=1:1:28)\n    at Foo.#load (https://example.com/b.js:1:28)\n#load@https://example.com/c.js:1:28" } });
+    fire("unhandledrejection", { reason: { message: "failed", stack: "Error: failed\n    at #load (https://example.com/a.js?v=1:1:28)\n    at Foo.#load (https://example.com/b.js:1:28)\n#load@https://example.com/c.js:1:28\n    at eval (eval at load (https://example.com/app.js?v=42:1:24), <anonymous>:1:1)\n#load@https://example.com/app.js?v=42:1:28" } });
     hide();
-    expect(errorsOf(sent)[0]?.error?.stack).toBe("Error: failed\n    at #load (https://example.com/a.js:1:28)\n    at Foo.#load (https://example.com/b.js:1:28)\n#load@https://example.com/c.js:1:28");
+    expect(errorsOf(sent)[0]?.error?.stack).toBe("Error: failed\n    at #load (https://example.com/a.js:1:28)\n    at Foo.#load (https://example.com/b.js:1:28)\n#load@https://example.com/c.js:1:28\n    at eval (eval at load (https://example.com/app.js:1:24), <anonymous>:1:1)\n#load@https://example.com/app.js:1:28");
   });
 
   it("stays fast whatever the message is made of", () => {
     const { hide, fire } = run("superduperai");
     const from = Date.now();
-    for (const c of ["?", "&", ")", "a", "a?", "@?", ":1"]) fire("unhandledrejection", { reason: { message: `a?${c.repeat(3000)}`, stack: `at ${c.repeat(3000)}` } });
+    for (const c of ["?", "&", ")", "a", "a?", "@?", ":1", "/?"]) fire("unhandledrejection", { reason: { message: `a?${c.repeat(3000)}`, stack: `at ${c.repeat(3000)}` } });
     hide();
     expect(Date.now() - from).toBeLessThan(500);
   });

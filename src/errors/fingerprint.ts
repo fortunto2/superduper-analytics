@@ -29,7 +29,7 @@ const KEYLIKE = /\b(?:sk|pk|rk)_[A-Za-z0-9_]{10,}|\bxox[abpr]-[A-Za-z0-9-]{10,}|
 // `"?abc"` in quotes is a query too, `'#menu'` is a selector.
 // `Foo.#load` is a private method in a frame, so a dot does not start a fragment by itself.
 // The second one is a bracket inside a path (`/a(?x`), which a regex literal (`/(?:x)/`) is not.
-const QUERY = /(?<=[^\s.('"`[{<])[?#]\S+|[?#](?<=\/\w[^\s?#]*[?#])\S+|(?<=['"`])\?\w\S*|[?#&](?!<)[^\s=]{1,128}=\S*/g;
+const QUERY = /(?<=[^\s.('"`[{<])[?#]\S+|[?#](?<=\/\w[^\s?#]*[?#])\S+|(?<=['"`])\?\w\S*|[?#&](?!<)[^\s=@]{1,128}=\S*/g;
 // Put back after a cut: closing punctuation anywhere, `:line:col` only on a line that is a stack
 // frame. In a message two numbers at the end of a query are part of the query (`?otp=x:123:456`).
 const CLOSERS = /[)\]}>'"`,.;]{0,8}$/;

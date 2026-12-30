@@ -288,7 +288,7 @@ export async function syncStoreAnalytics(
     }
     // Nothing new and no failure: yesterday's error is over, though no row is written for the app.
     const settled = apps.map((a) => a.id as string).filter((id) => !through.has(id));
-    await clearNotes(env.STORES, pass.provider, settled);
+    await clearNotes(env.STORES, pass.provider, settled, now);
     await writeSync(env.STORES, pass.provider, through, now, new Map([...errors].map(([id, e]) => [id, e.slice(0, 500)])));
   }
   return passes.map((p) => p.result);
