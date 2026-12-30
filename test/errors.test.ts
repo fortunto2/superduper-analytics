@@ -55,6 +55,7 @@ describe("scrub", () => {
   it("cuts a query after a bracket inside a path, and leaves a regex literal alone", () => {
     expect(scrub("GET https://x.co/a(?SECRET and /a(#SECRET")).toBe("GET https://x.co/a( and /a(");
     expect(scrub(`GET "?abc123" Unexpected token '?' no '#menu'`)).toBe(`GET "" Unexpected token '?' no '#menu'`);
+    expect(scrub("Error: failed\n    at #load (https://x.co/a.js?v=1:1:28)\n    at Foo.#load (https://x.co/b.js:1:28)\n#load@https://x.co/c.js:1:28")).toBe("Error: failed\n    at #load (https://x.co/a.js:1:28)\n    at Foo.#load (https://x.co/b.js:1:28)\n#load@https://x.co/c.js:1:28");
     expect(scrub("global code@https://x.co/app.js?v=42:12:5")).toBe("global code@https://x.co/app.js:12:5");
     expect(scrub("data:image/svg+xml; charset=utf-8,<svg>PRIVATE</svg>")).toBe("data:image/svg+xml; charset=utf-8");
     expect(scrub("Invalid regular expression: /(?<=a)b/: invalid group")).toBe("Invalid regular expression: /(?<=a)b/: invalid group");

@@ -59,7 +59,8 @@ export async function writeSync(
   const statement = db.prepare(
     `INSERT INTO store_sync (provider, source, through, ran, note) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT (provider, source)
-     DO UPDATE SET through = MAX(through, excluded.through), ran = excluded.ran, note = excluded.note`,
+     DO UPDATE SET through = MAX(through, excluded.through),
+                   note = CASE WHEN excluded.ran >= ran THEN excluded.note ELSE note END, ran = MAX(ran, excluded.ran)`,
   );
   await db.batch(
     [...through].map(([source, day]) => 

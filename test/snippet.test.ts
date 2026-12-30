@@ -544,6 +544,13 @@ describe("catching what breaks on the page", () => {
     });
   });
 
+  it("keeps a frame of a private method, whose name starts with the sign of a fragment", () => {
+    const { sent, hide, fire } = run("superduperai");
+    fire("unhandledrejection", { reason: { message: "failed", stack: "Error: failed\n    at #load (https://example.com/a.js?v=1:1:28)\n    at Foo.#load (https://example.com/b.js:1:28)\n#load@https://example.com/c.js:1:28" } });
+    hide();
+    expect(errorsOf(sent)[0]?.error?.stack).toBe("Error: failed\n    at #load (https://example.com/a.js:1:28)\n    at Foo.#load (https://example.com/b.js:1:28)\n#load@https://example.com/c.js:1:28");
+  });
+
   it("stays fast whatever the message is made of", () => {
     const { hide, fire } = run("superduperai");
     const from = Date.now();
