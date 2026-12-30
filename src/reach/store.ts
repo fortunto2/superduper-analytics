@@ -1,16 +1,22 @@
-/** The channels we post to and the ones we watch: their daily readings from D1. */
-const HISTORY_DAYS = 30;
+/** The channels we post to and the ones we watch: how alive each is, from its daily readings and its posts in D1. */
+import { DAY_MS, utcDay } from "../days";
 
-type Reading = {
-  day: string; network: string; name: string; followers: number | null;
-  month_posts: number; month_views: number; typical: number | null;
-};
+/** The windows a page may ask for, in days: how many bars, and how many days each bar holds. */
+export const WINDOWS = { 7: [7, 1], 30: [30, 1], 90: [13, 7], 365: [52, 7] } as const;
+export type Window = keyof typeof WINDOWS;
+export const isWindow = (days: number): days is Window => Object.hasOwn(WINDOWS, days);
+const LATEST = 8;
+
+type Reading = { day: string; network: string; name: string; followers: number | null; typical: number | null };
+type Post = { network: string; name: string; url: string; at: number; views: number | null; title: string };
+/** One bar: the posts published in it, and the views those posts have by now. */
+export type Bar = { from: string; posts: number; views: number };
 export type Channel = {
   /** The registry's id; null for a channel we only watch. */
   id: string | null;
   network: string; name: string; url: string | null; lang: string | null; products: string[];
-  /** Null: this network gives no numbers, or not yet. */
-  now: (Reading & { latest: { title: string; url: string; at: string; views: number }[] }) | null;
+  /** Null: this network gives no numbers, or not yet. Else the newest reading and the window's posts. */
+  now: { followers: number | null; typical: number | null; posts: number; views: number; bars: Bar[]; latest: Omit<Post, "network" | "name">[] } | null;
   /** Followers gained since the oldest reading of the window, and that day. Null until there are two readings. */
   gained: { followers: number; since: string } | null;
 };
@@ -19,27 +25,63 @@ type Listed = { id: string; platform: string; name: string; handle: string | nul
 /** AI assistants cite us, nobody posts there. */
 const NOT_POSTED_TO = "ai";
 const keyOf = (network: string, name: string) => `${network}/${name.replace(/^@/, "").toLowerCase()}`;
+function grouped<T extends { network: string; name: string }>(rows: unknown): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const r of (rows ?? []) as T[]) {
+    const key = keyOf(r.network, r.name);
+    const group = out.get(key);
+    if (group) group.push(r);
+    else out.set(key, [r]);
+  }
+  return out;
+}
 
-export async function readChannels(db: D1Database): Promise<Channel[]> {
-  const window = `day > (SELECT date(max(day), '-${HISTORY_DAYS} days') FROM channel_reach)`;
-  const [listed, days, posts] = await db.batch([
+/** Bars end with today, so the last one is still filling. */
+function barsOf(posts: Pick<Post, "at" | "views">[], window: Window, today: number): Bar[] {
+  const [count, size] = WINDOWS[window];
+  const start = today - (count * size - 1) * DAY_MS;
+  const bars = Array.from({ length: count }, (_, i) => ({ from: utcDay(start + i * size * DAY_MS), posts: 0, views: 0 }));
+  for (const p of posts) {
+    const bar = bars[Math.floor((p.at - start) / (size * DAY_MS))];
+    if (!bar) continue;
+    bar.posts += 1;
+    bar.views += p.views ?? 0;
+  }
+  return bars;
+}
+
+export async function readChannels(db: D1Database, window: Window, now: number): Promise<Channel[]> {
+  const today = Date.parse(utcDay(now));
+  const [count, size] = WINDOWS[window];
+  const start = today - (count * size - 1) * DAY_MS;
+  const [listed, newest, days, posts, latest] = await db.batch([
     db.prepare("SELECT id, platform, name, handle, url, products, lang FROM channels WHERE platform != ?1 ORDER BY id").bind(NOT_POSTED_TO),
-    db.prepare(`SELECT day, network, name, followers, month_posts, month_views, typical FROM channel_reach WHERE ${window} ORDER BY day`),
-    db.prepare("SELECT network, name, latest, max(day) FROM channel_reach GROUP BY network, name"),
+    db.prepare("SELECT network, name, followers, typical, max(day) AS day FROM channel_reach GROUP BY network, name"),
+    db.prepare("SELECT network, name, followers, min(day) AS day FROM channel_reach WHERE day >= ?1 AND followers IS NOT NULL GROUP BY network, name").bind(utcDay(start)),
+    db.prepare("SELECT network, name, at, views FROM channel_posts WHERE at >= ?1").bind(start),
+    db.prepare(
+      `SELECT network, name, url, at, views, title FROM (
+         SELECT *, row_number() OVER (PARTITION BY network, name ORDER BY at DESC) AS n FROM channel_posts
+       ) WHERE n <= ?1 ORDER BY at DESC`,
+    ).bind(LATEST),
   ]);
-  const history = new Map<string, Reading[]>();
-  for (const r of (days?.results ?? []) as Reading[]) history.set(keyOf(r.network, r.name), [...(history.get(keyOf(r.network, r.name)) ?? []), r]);
-  const latest = new Map(
-    ((posts?.results ?? []) as { network: string; name: string; latest: string }[]).map((p) => [keyOf(p.network, p.name), p.latest]),
-  );
+  const last = grouped<Reading>(newest?.results);
+  const first = grouped<Reading>(days?.results);
+  const inWindow = grouped<Post>(posts?.results);
+  const shown = grouped<Post>(latest?.results);
   const measured = (key: string): Pick<Channel, "now" | "gained"> => {
-    const all = history.get(key) ?? [];
-    const now = all.at(-1);
-    const first = all.find((r) => r.followers !== null);
+    const reading = last.get(key)?.[0];
+    if (!reading) return { now: null, gained: null };
+    const bars = barsOf(inWindow.get(key) ?? [], window, today);
+    const from = first.get(key)?.[0];
     return {
-      now: now ? { ...now, latest: JSON.parse(latest.get(key) ?? "[]") } : null,
-      gained: now && now.followers !== null && first && first.day !== now.day
-        ? { followers: now.followers - first.followers!, since: first.day }
+      now: {
+        followers: reading.followers, typical: reading.typical, bars,
+        posts: bars.reduce((n, b) => n + b.posts, 0), views: bars.reduce((n, b) => n + b.views, 0),
+        latest: (shown.get(key) ?? []).map(({ url, at, views, title }) => ({ url, at, views, title })),
+      },
+      gained: reading.followers !== null && from && from.day !== reading.day
+        ? { followers: reading.followers - from.followers!, since: from.day }
         : null,
     };
   };
@@ -48,8 +90,8 @@ export async function readChannels(db: D1Database): Promise<Channel[]> {
     key: keyOf(c.platform, c.handle ?? c.id),
   }));
   const known = new Set(ours.map((c) => c.key));
-  const watched = [...history].filter(([key]) => !known.has(key)).map(([key, all]) => ({
-    id: null, network: all[0]!.network, name: all[0]!.name, url: null, lang: null, products: [], key,
+  const watched = [...last].filter(([key]) => !known.has(key)).map(([key, [r]]) => ({
+    id: null, network: r!.network, name: r!.name, url: null, lang: null, products: [], key,
   }));
   return [...ours, ...watched].map(({ key, ...c }) => ({ ...c, ...measured(key) }));
 }

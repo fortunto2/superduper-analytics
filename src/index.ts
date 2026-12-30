@@ -42,10 +42,10 @@ import { CREATORS_PAGE } from "./creators/page";
 import { isStage, markCreator, readCreators } from "./creators/store";
 import { ERRORS_PAGE } from "./errors/page";
 import { CHANNELS_PAGE } from "./reach/page";
-import { readChannels } from "./reach/store";
+import { isWindow, readChannels, WINDOWS } from "./reach/store";
 import { fetchChannels } from "./channels";
 import { pruneErrors, readErrors, recordErrors } from "./errors/store";
-import type { EnrichedEvent } from "./schema";
+import { RETENTION_DAYS, type EnrichedEvent } from "./schema";
 
 /** D1 down must not turn a beacon into a 500 — the AE row is already written. Logged, dropped. */
 const saveErrors = (db: D1Database, events: EnrichedEvent[], now: number): Promise<unknown> =>
@@ -606,17 +606,21 @@ app.get("/v1/creators", async (c) => {
   return c.json({ creators: await readCreators(c.env.STORES) });
 });
 
-/** Our channels with their readings, and what each brought in 30 days; `visits` is null when the hot store refused. */
+/** Our channels with their readings, and what each brought; `visits` is null when the hot store refused. */
 app.get("/v1/channels", async (c) => {
+  const days = Number(c.req.query("days") ?? 30);
+  if (!isWindow(days)) return c.json({ error: "bad_window", message: `days must be one of ${Object.keys(WINDOWS).join(", ")}` }, 400);
+  // visits live in the hot store, which forgets sooner than the posts do
+  const visitsDays = Math.min(days, RETENTION_DAYS);
   const [channels, brought] = await Promise.all([
-    readChannels(c.env.STORES),
-    fetchChannels(c.env, 30).catch(() => ({ ok: false }) as const),
+    readChannels(c.env.STORES, days, Date.now()),
+    fetchChannels(c.env, visitsDays).catch(() => ({ ok: false }) as const),
   ]);
   const visits = brought.ok
     ? Object.fromEntries(brought.report.channels.map((t) => [t.id, { page_views: t.page_views, goals: t.goals }]))
     : null;
   c.header("cache-control", "private, no-store");
-  return c.json({ channels, visits });
+  return c.json({ days, channels, visits, visits_days: visitsDays });
 });
 
 /** A status set by hand on the page. JSON only: another site's form cannot send it with the owner's cookie. */

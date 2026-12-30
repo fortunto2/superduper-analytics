@@ -273,13 +273,23 @@ CREATE TABLE IF NOT EXISTS creator_marks (
 -- One reading a day of every channel we post to (`channels`) and of a few we only watch; src/reach/.
 -- The operator's daily job writes it. A channel absent from `channels` is a watched one, its list is private.
 CREATE TABLE IF NOT EXISTS channel_reach (
-  day         TEXT NOT NULL,     -- YYYY-MM-DD
-  network     TEXT NOT NULL,
-  name        TEXT NOT NULL,     -- the handle without @
-  followers   INTEGER,           -- NULL: the network did not say
-  month_posts INTEGER NOT NULL,  -- posts of the last 30 days
-  month_views INTEGER NOT NULL,  -- views they have by now
-  typical     INTEGER,           -- views the next post will probably get; NULL: no post older than two days
-  latest      TEXT NOT NULL,     -- JSON: the newest posts {title, url, at, views}
+  day       TEXT NOT NULL,     -- YYYY-MM-DD
+  network   TEXT NOT NULL,
+  name      TEXT NOT NULL,     -- the handle without @
+  followers INTEGER,           -- NULL: the network did not say
+  typical   INTEGER,           -- views the next post will probably get; NULL: no post older than two days
   PRIMARY KEY (day, network, name)
 ) WITHOUT ROWID;
+
+-- Every post of those channels, a year back. The last five weeks are read again daily, the year weekly.
+CREATE TABLE IF NOT EXISTS channel_posts (
+  network TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  url     TEXT NOT NULL,
+  at      INTEGER NOT NULL,    -- ms, when it was published
+  views   INTEGER,             -- by the last reading; NULL: the network hides them (Instagram photos)
+  title   TEXT NOT NULL,
+  PRIMARY KEY (network, name, url)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS channel_posts_at ON channel_posts (at);
