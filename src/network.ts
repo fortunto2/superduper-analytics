@@ -25,6 +25,7 @@
 import { SITES } from "./registry.generated";
 import { RETENTION_DAYS } from "./schema";
 import {
+  ROW_CEILING,
   askSql,
   assertWindowDays,
   refuseRead,
@@ -100,7 +101,7 @@ export function buildStoreClickQuery(dataset: string, days: number): string {
     "  AND (blob3 = 'app_store_opened' OR blob3 = 'play_store_opened')",
     "GROUP BY source, name, placement",
     "ORDER BY clicks DESC",
-    "LIMIT 60",
+    `LIMIT ${ROW_CEILING}`,
     "FORMAT JSON",
   ].join("\n");
 }

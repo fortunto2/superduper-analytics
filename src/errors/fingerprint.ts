@@ -14,7 +14,8 @@
 export const MAX_STACK_BYTES = 4096;
 export const MAX_MESSAGE_CHARS = 500;
 
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+// The lookbehind keeps it linear: without it a long run of letters is scanned again from each one.
+const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const JWT = /\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g;
 const BEARER = /\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi;
 // Provider-style secrets: sk_live_…, pk_…, rk_…, xoxb-…, ghp_…, AKIA…
@@ -22,10 +23,19 @@ const KEYLIKE = /\b(?:sk|pk|rk)_[A-Za-z0-9_]{10,}|\bxox[abpr]-[A-Za-z0-9-]{10,}|
 // A query string or fragment, up to the next whitespace and no earlier: `:`, `)`, `]` and quotes are
 // all legal inside one, and stopping there stored the rest, tokens included (found 2026-12-30). The
 // second half catches what the first cannot see: `?token=…` after a quote or bracket, and the
-// `&token=…` that an older client leaves once it has cut the `?` itself.
-const QUERY = /(?<=[^\s('"`[{<])[?#]\S*|[?#&][\w.~%[\]-]{1,64}=\S*/g;
-// What is put back after such a cut: a stack frame's `:line:col` and closing punctuation.
-const QUERY_TAIL = /(?::\d{1,7}:\d{1,7})?[)\]}>'"`,.;]{0,8}$/;
+// `&token=…` that an older client leaves once it has cut the `?` itself. A raw space ends it: a URL
+// holds none, and past one a value cannot be told from prose.
+const QUERY = /(?<=[^\s('"`[{<])[?#]\S+|[?#&][^\s=]{1,128}=\S*/g;
+// Put back after a cut: closing punctuation anywhere, `:line:col` only on a line that is a stack
+// frame. In a message two numbers at the end of a query are part of the query (`?otp=x:123:456`).
+const CLOSERS = /[)\]}>'"`,.;]{0,8}$/;
+const POSITION = /:\d{1,10}:\d{1,10}[)\]}>'"`,.;]{0,8}$/;
+const FRAME_LINE = /^\s*at\s|^[^@\s]*@\S+:\d+:\d+\s*$/;
+
+function cutQueries(line: string): string {
+  const frame = FRAME_LINE.test(line);
+  return line.replace(QUERY, (q) => (frame ? POSITION.exec(q)?.[0] : undefined) ?? CLOSERS.exec(q)?.[0] ?? "");
+}
 
 /**
  * Removes what must never be stored: query strings and fragments (reset tokens, e-mails, session
@@ -33,7 +43,9 @@ const QUERY_TAIL = /(?::\d{1,7}:\d{1,7})?[)\]}>'"`,.;]{0,8}$/;
  */
 export function scrub(text: string): string {
   return text
-    .replace(QUERY, (q) => QUERY_TAIL.exec(q)?.[0] ?? "")
+    .split("\n")
+    .map(cutQueries)
+    .join("\n")
     .replace(JWT, "<jwt>")
     .replace(BEARER, "$1 <token>")
     .replace(KEYLIKE, "<key>")

@@ -554,12 +554,12 @@ function searchText(overview: Overview, days: number): ToolResult {
 function contentText(overview: Overview, days: number): ToolResult {
   const { stats } = overview;
   const top = (rows: { source: string; key: string; page_views: number; engaged: number }[]) =>
-    rows.slice(0, 15).map(r => `- ${visitorText(r.key)} (${r.source}) — ${r.page_views} views, ${r.engaged} engaged`);
+    topPerSource(rows, 5).map(r => `- ${visitorText(r.key)} (${r.source}) — ${r.page_views} views, ${r.engaged} engaged`);
   const refs = stats.referrers ?? [];
   const pages = stats.pages ?? [];
   return {
     text: [
-      `Last ${days} day(s).`,
+      `Last ${days} day(s), the top 5 of each product in every list.`,
       "",
       "## Where they came from",
       ...(refs.length > 0

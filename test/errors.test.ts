@@ -35,17 +35,19 @@ describe("scrub", () => {
     ["no path before it", "bad url '?token=SECRET'", "bad url ''"],
     ["the ? already cut by an older client", "https://x.co/reset:30&token=SECRET", "https://x.co/reset:30"],
     ["a space inside the query", "/a?name=John Smith&token=SECRET", "/a Smith"],
+    ["a frame's position in a message", "GET /a?otp=foo:123:456", "GET /a"],
+    ["a bracket before the ?", "GET https://x/a(?flag&access+token=SECRET", "GET https://x/a("],
   ])("leaves nothing of a query that holds %s", (_l, text, want) => {
     expect(scrub(text)).toBe(want);
   });
 
   it("leaves prose alone: an error number is not a fragment", () => {
-    expect(scrub("Minified React error #418; R&D (#7)")).toBe("Minified React error #418; R&D (#7)");
+    expect(scrub("Minified React error #418; C# and R&D (#7)")).toBe("Minified React error #418; C# and R&D (#7)");
   });
 
   it("stays fast on a hostile message", () => {
     const from = Date.now();
-    for (const c of ["?", "&", ")", "a?", "?a", ")?:1:1"]) scrub(c.repeat(8192 / c.length));
+    for (const c of ["?", "&", ")", "a", "1", "a?", "?a", ")?:1:1", "@a", "a."]) scrub(c.repeat(8192 / c.length));
     expect(Date.now() - from).toBeLessThan(500);
   });
 

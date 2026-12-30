@@ -296,10 +296,10 @@ function enrich(
     referrer_host: referrerHost(event.referrer),
     country: edge.country,
     version: event.version,
-    // A browser cannot choose its own identity: for web the edge-derived id wins outright,
-    // because anything else would let a page claim to be a thousand different people. Apps
+    // A browser cannot choose its own identity: for web only the edge-derived id counts, and
+    // without one there is none, because a claimed id could be the same on two sites. Apps
     // have no IP stability to derive from and send an install-scoped UUID instead.
-    anon: event.platform === "web" ? (derived ?? claimed) : (claimed ?? derived),
+    anon: event.platform === "web" ? derived : (claimed ?? derived),
     ua_kind: classify(event, edge),
     asn: event.platform === "web" && edge.asn !== undefined ? String(edge.asn) : undefined,
     device: event.platform === "web" ? deviceClass(edge.userAgent) : undefined,

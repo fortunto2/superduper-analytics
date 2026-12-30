@@ -74,6 +74,11 @@ describe("who owns the anon id", () => {
     ).toBe("edge0000edge0000");
   });
 
+  it("has no id at all when the edge has none: a claimed one could be the same on two sites", () => {
+    const result = ingest({ events: [{ source: "books", platform: "web", name: "page_viewed", anon: "shared" }] }, { now: NOON });
+    expect(result.ok && result.events[0]?.anon).toBeUndefined();
+  });
+
   it("keeps an app's install-scoped id, which the edge cannot derive", () => {
     expect(
       run({ source: "photosweep", platform: "ios", name: "app_launched", anon: "INSTALL-UUID" }),

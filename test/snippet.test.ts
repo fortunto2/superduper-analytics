@@ -534,13 +534,21 @@ describe("catching what breaks on the page", () => {
   it("cuts a query whole, whatever it holds: a colon or a bracket does not end it", () => {
     const { sent, hide, fire } = run("superduperai");
     const stack = "Error: x\n    at f (https://example.com/app.js?a=(b)&token=SECRET:3:9)";
-    fire("unhandledrejection", { reason: { message: "GET /reset?t=12:30&token=SECRET 'https://example.com/b?x=(1)&token=SECRET' React #418", stack } });
+    fire("unhandledrejection", { reason: { message: "GET /reset?t=12:30:45&token=SECRET 'https://example.com/b?x=(1)&token=SECRET:1:2' '?token=SECRET' x=John Smith&token=SECRET React #418, C# too", stack } });
     hide();
     expect(errorsOf(sent)[0]?.error).toEqual({
       kind: "rejection",
-      message: "Error: GET /reset 'https://example.com/b' React #418",
+      message: "Error: GET /reset 'https://example.com/b ' x=John Smith React #418, C# too",
       stack: "Error: x\n    at f (https://example.com/app.js:3:9)",
     });
+  });
+
+  it("stays fast whatever the message is made of", () => {
+    const { hide, fire } = run("superduperai");
+    const from = Date.now();
+    for (const c of ["?", "&", ")", "a", "a?", "@?", ":1"]) fire("unhandledrejection", { reason: { message: `a?${c.repeat(3000)}`, stack: `at ${c.repeat(3000)}` } });
+    hide();
+    expect(Date.now() - from).toBeLessThan(500);
   });
 
   it("reports an unhandled rejection, and strips e-mails from the message", () => {

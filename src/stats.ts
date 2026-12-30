@@ -351,7 +351,7 @@ export function parseCampaigns(payload: unknown): CampaignTotal[] {
  * whole account, so a small LIMIT silently drops the quiet products before anything can filter by
  * product (LIMIT 40-60 did, until 2026-12-30). The top N is taken per product, by `topPerSource`.
  */
-const ROW_CEILING = 10_000;
+export const ROW_CEILING = 10_000;
 
 /** Rows of each list the overview keeps per product: more than any page shows. */
 const OVERVIEW_ROWS_PER_SOURCE = 60;
@@ -721,7 +721,7 @@ export function buildMetricQuery(dataset: string, name: string, days: number): s
     `  AND blob11 LIKE '%"${name}"%'`,
     "GROUP BY source, event",
     "ORDER BY events DESC",
-    "LIMIT 60",
+    `LIMIT ${ROW_CEILING}`,
     "FORMAT JSON",
   ].join("\n");
 }
