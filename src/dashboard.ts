@@ -404,7 +404,7 @@ function render(o){
       '<table><thead><tr><th>Campaign</th><th>Source</th><th>Where</th>'+
       '<th class="n">Visits</th><th class="n">Engaged</th><th class="n">Store clicks</th>'+
       '<th class="n">Bots</th></tr></thead><tbody>';
-    camps.forEach(function(c){
+    camps.slice(0,50).forEach(function(c){
       var chan=[c.utm_source,c.utm_medium].filter(Boolean).join(' / ')||'\u2014';
       h+='<tr><td class="name">'+esc(c.utm_campaign)+'</td><td class="sub">'+esc(chan)+'</td>'+
         '<td class="sub">'+esc(c.source)+'</td><td class="n">'+fmt(c.page_views)+'</td>'+

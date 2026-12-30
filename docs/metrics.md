@@ -112,6 +112,13 @@ life2film 1.14 показала 151 «установку» при 74 первы�
 
 ### Два способа посчитать возвраты, и почему сейчас работает первый
 
+**The web id changed on the day the fix of 2026-12-30 was deployed.** The daily id now has the source in its
+hash, so one browser on two of our sites is two unrelated ids. On the deploy day itself a visitor seen both
+before and after the deploy counts twice on the same site, at most doubling that day's web `people_seen`
+(a deploy right after 00:00 UTC avoids it). Later days are unaffected: `people_seen` was always counted per
+product and `people_days` always added the products up. What does move for good is any ad-hoc
+`count(DISTINCT blob8)` WITHOUT `blob1` in the GROUP BY: it used to merge a person across sites and no longer can.
+
 **Способ 1 — `DISTINCT anon`, работает сегодня.** `src/retention.ts` группирует события по
 `anon` и считает, во сколько разных суток установка была активна. Больше одних суток — вернулась.
 Ноль изменений в приложениях: install-scoped UUID уже шлётся.

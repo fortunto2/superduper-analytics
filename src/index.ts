@@ -13,10 +13,10 @@ import { Hono, type Context } from "hono";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { accessIdentity, sameSecret } from "./access";
 import { MAX_WINDOW_DAYS, utcDay } from "./days";
-import { deriveAnon } from "./anon";
+import { deriveAnon, emailAnon } from "./anon";
 import { buildFeed } from "./feed";
 import { DASHBOARD } from "./dashboard";
-import { edgeBotReason, HOOK_ONLY_NAMES, ingest, uaKind } from "./ingest";
+import { edgeBotReason, HOOK_ONLY_NAMES, ingest, sourcesIn, uaKind } from "./ingest";
 import { mailroomEvent, verifyMailroom, type MailroomPayload } from "./hooks/mailroom";
 import { isRegisteredOrigin } from "./registry";
 import { buildOpenReport, OPEN_CACHE_SECONDS, OPEN_PAGE, OPEN_PAGE_CACHE_SECONDS } from "./open";
@@ -473,6 +473,14 @@ app.post("/e", async (c) => {
   // в D1 (страница ошибок), но не в Analytics Engine, где она сделала бы владельца «человеком».
   const internal = isInternal(c.env.INTERNAL_IPS, c.req.header("cf-connecting-ip"));
 
+  // The IP is used to derive the ids, one per source, and is never stored — see anon.ts.
+  const ip = c.req.header("cf-connecting-ip");
+  const anons = new Map(
+    await Promise.all(
+      sourcesIn(body).map(async (s) => [s, await deriveAnon(c.env.ANON_SALT, s, now, ip, userAgent)] as const),
+    ),
+  );
+
   const result = ingest(body, {
     now,
     // cf.country is absent in local dev; the header is the same edge-controlled fact and makes
@@ -481,8 +489,7 @@ app.post("/e", async (c) => {
     userAgent,
     asn: c.req.raw.cf?.asn as number | undefined,
     acceptLanguage: c.req.header("accept-language") ?? "",
-    // The IP is used to derive the id and is never stored — see anon.ts.
-    anon: await deriveAnon(c.env.ANON_SALT, now, c.req.header("cf-connecting-ip"), userAgent),
+    anon: (source) => anons.get(source),
   });
 
   if (internal) {
@@ -542,14 +549,13 @@ app.post("/hooks/mailroom", async (c) => {
     return c.json({ error: "invalid_json" }, 400);
   }
   const emailId = payload.data?.email_id;
-  // One person per email id, stable across days (unlike the web's daily id): opens and the
-  // click of one email count once. Salted, so the id cannot be looked up in Mailroom.
-  const anon = emailId && c.env.ANON_SALT ? await deriveAnon(c.env.ANON_SALT, 0, `mailroom:${emailId}`, "") : undefined;
+  // One person per email id. Salted, so the id cannot be looked up in Mailroom.
+  const anon = emailId && c.env.ANON_SALT ? await emailAnon(c.env.ANON_SALT, emailId) : undefined;
   const source = payload.data?.tags?.source ?? c.req.query("source");
   if (!source) return c.json({ error: "no_source" }, 400);
   const event = mailroomEvent(payload, { source, anon });
   if (!event) return c.body(null, 204);
-  const result = ingest({ events: [event] }, { now, anon });
+  const result = ingest({ events: [event] }, { now });
   if (!result.ok) return c.json(result.body, result.status);
   writeEvents(c.env.EVENTS, result.events);
   return c.body(null, 204);

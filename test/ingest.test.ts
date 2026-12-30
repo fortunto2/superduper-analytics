@@ -424,9 +424,9 @@ describe("заглушки вместо идентификатора", () => {
   it("заглушка ведёт себя ровно как отсутствие поля: тот же откат к краю", () => {
     const derived = "a1b2c3d4e5f60718";
     const withPlaceholder = accepted(
-      ingest({ events: [launch("00000000-0000-4000-8000-000000000000")] }, edge({ anon: derived })),
+      ingest({ events: [launch("00000000-0000-4000-8000-000000000000")] }, edge({ anon: () => derived })),
     );
-    const withoutField = accepted(ingest({ events: [launch(undefined)] }, edge({ anon: derived })));
+    const withoutField = accepted(ingest({ events: [launch(undefined)] }, edge({ anon: () => derived })));
     expect(withPlaceholder[0]?.anon).toBe(withoutField[0]?.anon);
   });
 
@@ -435,7 +435,7 @@ describe("заглушки вместо идентификатора", () => {
     const [event] = accepted(
       ingest(
         { events: [{ source: "superduperai", platform: "web", name: "page_viewed", anon: "null" }] },
-        edge({ anon: derived }),
+        edge({ anon: () => derived }),
       ),
     );
     expect(event?.anon).toBe(derived);

@@ -335,6 +335,12 @@ describe("сканер ссылок YouTube", () => {
     expect([...scannerVisits(visits).values()].reduce((a, b) => a + b, 0)).toBe(5);
   });
 
+  it("one person on two of our sites has two ids, and that is not a collision", () => {
+    const [a, b] = parseYoutubeVisits({ data: [row("2026-11-08 10:00:00", "a1"), row("2026-11-08 10:00:05", "a2")] });
+    expect(scannerVisits([a!, { ...b!, source: "life2film" }]).size).toBe(0);
+    expect(scannerVisits([a!, b!]).size).toBe(1);
+  });
+
   it("один anon, перезагрузивший страницу, и две кампании подряд не считаются сканером", () => {
     const visits = parseYoutubeVisits({
       data: [

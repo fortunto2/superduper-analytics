@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveAnon } from "../src/anon";
+import { deriveAnon, emailAnon } from "../src/anon";
 import { utcDay } from "../src/days";
 import { ingest } from "../src/ingest";
 
@@ -11,27 +11,38 @@ const UA = "Mozilla/5.0 (Macintosh) Safari/605.1.15";
 
 describe("deriveAnon", () => {
   it("is stable for the same visitor within a UTC day", async () => {
-    const a = await deriveAnon(SALT, NOON, "203.0.113.7", UA);
-    const b = await deriveAnon(SALT, LATER_SAME_DAY, "203.0.113.7", UA);
+    const a = await deriveAnon(SALT, "books", NOON, "203.0.113.7", UA);
+    const b = await deriveAnon(SALT, "books", LATER_SAME_DAY, "203.0.113.7", UA);
     expect(a).toBe(b);
     expect(a).toMatch(/^[0-9a-f]{16}$/);
   });
 
   it("rotates at midnight UTC, which is what stops it being a tracking id", async () => {
-    expect(await deriveAnon(SALT, NOON, "203.0.113.7", UA)).not.toBe(
-      await deriveAnon(SALT, NEXT_DAY, "203.0.113.7", UA),
+    expect(await deriveAnon(SALT, "books", NOON, "203.0.113.7", UA)).not.toBe(
+      await deriveAnon(SALT, "books", NEXT_DAY, "203.0.113.7", UA),
     );
   });
 
   it("differs by IP and by user agent", async () => {
-    const base = await deriveAnon(SALT, NOON, "203.0.113.7", UA);
-    expect(await deriveAnon(SALT, NOON, "203.0.113.8", UA)).not.toBe(base);
-    expect(await deriveAnon(SALT, NOON, "203.0.113.7", "Firefox/1")).not.toBe(base);
+    const base = await deriveAnon(SALT, "books", NOON, "203.0.113.7", UA);
+    expect(await deriveAnon(SALT, "books", NOON, "203.0.113.8", UA)).not.toBe(base);
+    expect(await deriveAnon(SALT, "books", NOON, "203.0.113.7", "Firefox/1")).not.toBe(base);
+  });
+
+  it("differs by source: one browser on two of our sites cannot be joined", async () => {
+    expect(await deriveAnon(SALT, "rustman", NOON, "203.0.113.7", UA)).not.toBe(
+      await deriveAnon(SALT, "books", NOON, "203.0.113.7", UA),
+    );
+  });
+
+  it("keeps an email's id as it was before the source came in", async () => {
+    // sha256("a-long-random-salt|1970-01-01|mailroom:em_1|"), first 16 hex
+    expect(await emailAnon(SALT, "em_1")).toBe("2cf72d0eda443d86");
   });
 
   it("changes completely when the salt is rotated — the panic button works", async () => {
-    expect(await deriveAnon("other-salt", NOON, "203.0.113.7", UA)).not.toBe(
-      await deriveAnon(SALT, NOON, "203.0.113.7", UA),
+    expect(await deriveAnon("other-salt", "books", NOON, "203.0.113.7", UA)).not.toBe(
+      await deriveAnon(SALT, "books", NOON, "203.0.113.7", UA),
     );
   });
 
@@ -40,7 +51,7 @@ describe("deriveAnon", () => {
     ["empty salt", "", "203.0.113.7"],
     ["no IP", SALT, undefined],
   ])("returns nothing rather than a guessable hash when there is %s", async (_l, salt, ip) => {
-    expect(await deriveAnon(salt, NOON, ip, UA)).toBeUndefined();
+    expect(await deriveAnon(salt, "books", NOON, ip, UA)).toBeUndefined();
   });
 
   it("uses UTC for the day boundary, not the visitor's timezone", () => {
@@ -50,7 +61,7 @@ describe("deriveAnon", () => {
 });
 
 describe("who owns the anon id", () => {
-  const edge = { now: NOON, anon: "edge0000edge0000" };
+  const edge = { now: NOON, anon: () => "edge0000edge0000" };
   const run = (event: Record<string, unknown>) => {
     const result = ingest({ events: [event] }, edge);
     if (!result.ok) throw new Error(JSON.stringify(result.body));

@@ -306,7 +306,7 @@ export function buildCampaignQuery(dataset: string, days: number): string {
     `WHERE timestamp > NOW() - INTERVAL '${days}' DAY AND blob14 != ''`,
     "GROUP BY source, utm_source, utm_medium, utm_campaign",
     "ORDER BY page_views DESC",
-    "LIMIT 50",
+    `LIMIT ${ROW_CEILING}`,
     "FORMAT JSON",
   ].join("\n");
 }
@@ -344,6 +344,26 @@ export function parseCampaigns(payload: unknown): CampaignTotal[] {
     tool_used: Number(row.tool_used ?? 0),
     bot_views: Number(row.bot_views ?? 0),
   }));
+}
+
+/**
+ * How many rows a grouped query may return. A ceiling, not a "top N": the rows are ordered across the
+ * whole account, so a small LIMIT silently drops the quiet products before anything can filter by
+ * product (LIMIT 40-60 did, until 2026-12-30). The top N is taken per product, by `topPerSource`.
+ */
+const ROW_CEILING = 10_000;
+
+/** Rows of each list the overview keeps per product: more than any page shows. */
+const OVERVIEW_ROWS_PER_SOURCE = 60;
+
+/** The first `keep` rows of every source, in the order given. */
+export function topPerSource<T extends { source: string }>(rows: T[], keep: number): T[] {
+  const taken = new Map<string, number>();
+  return rows.filter((row) => {
+    const n = (taken.get(row.source) ?? 0) + 1;
+    taken.set(row.source, n);
+    return n <= keep;
+  });
 }
 
 /** Одна строка «откуда пришли» или «что читали» — форма у обоих вопросов одна. */
@@ -391,13 +411,7 @@ function breakdown(
   window: Window | number,
   column: string,
   extra: string,
-  /**
-   * Сколько строк вернуть. Шестьдесят — для панели: там это верхушка по всему аккаунту, и
-   * больше на экране не нужно. Свёртке в архив нужен ПОТОЛОК, а не верхушка: с LIMIT 60 тихие
-   * сайты перестают попадать в архив вовсе, а Analytics Engine через 90 дней стирает исходник,
-   * и потеря невосстановима.
-   */
-  limit = 60,
+  limit = ROW_CEILING,
 ): string {
   const w: Window = typeof window === "number" ? { days: window } : window;
   return [
@@ -466,7 +480,7 @@ export function buildGoalsQuery(dataset: string, days: number): string {
     ...NON_GOAL_EVENTS.map((name) => `  AND blob3 != '${name}'`),
     "GROUP BY source, name, placement",
     "ORDER BY count DESC",
-    "LIMIT 40",
+    `LIMIT ${ROW_CEILING}`,
     "FORMAT JSON",
   ].join("\n");
 }
@@ -626,6 +640,7 @@ export async function fetchStats(
   if (!totals.ok) return sqlApiFailed(totals);
 
   const sources = parseRows(await totals.json());
+  const top = <T extends { source: string }>(rows: T[]) => topPerSource(rows, OVERVIEW_ROWS_PER_SOURCE);
   return {
     ok: true,
     partial: [daily, campaigns, referrers, pages, countries, goals].some((r) => !r.ok),
@@ -642,11 +657,11 @@ export async function fetchStats(
       sources,
       // The trend is decoration next to the totals: if it fails, show the numbers anyway.
       daily: daily.ok ? parseDays(await daily.json()) : [],
-      campaigns: campaigns.ok ? parseCampaigns(await campaigns.json()) : [],
-      referrers: referrers.ok ? parseBreakdown(await referrers.json()) : [],
-      pages: pages.ok ? parseBreakdown(await pages.json()) : [],
-      countries: countries.ok ? parseBreakdown(await countries.json()) : [],
-      goals: goals.ok ? parseGoals(await goals.json()) : [],
+      campaigns: campaigns.ok ? top(parseCampaigns(await campaigns.json())) : [],
+      referrers: referrers.ok ? top(parseBreakdown(await referrers.json())) : [],
+      pages: pages.ok ? top(parseBreakdown(await pages.json())) : [],
+      countries: countries.ok ? top(parseBreakdown(await countries.json())) : [],
+      goals: goals.ok ? top(parseGoals(await goals.json())) : [],
     },
   };
 }

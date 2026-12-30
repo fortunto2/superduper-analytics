@@ -19,9 +19,13 @@ const JWT = /\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g;
 const BEARER = /\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi;
 // Provider-style secrets: sk_live_…, pk_…, rk_…, xoxb-…, ghp_…, AKIA…
 const KEYLIKE = /\b(?:sk|pk|rk)_[A-Za-z0-9_]{10,}|\bxox[abpr]-[A-Za-z0-9-]{10,}|\bgh[pousr]_[A-Za-z0-9]{20,}|\bAKIA[A-Z0-9]{12,}/g;
-// A query string or fragment on anything URL-shaped. Stops at whitespace, quotes and brackets;
-// a trailing `:line:col` (a stack frame's position) is put back, see scrub().
-const QUERY = /(?<=[\w/.~%-])[?#][^\s'"`()<>\]]*/g;
+// A query string or fragment, up to the next whitespace and no earlier: `:`, `)`, `]` and quotes are
+// all legal inside one, and stopping there stored the rest, tokens included (found 2026-12-30). The
+// second half catches what the first cannot see: `?token=…` after a quote or bracket, and the
+// `&token=…` that an older client leaves once it has cut the `?` itself.
+const QUERY = /(?<=[^\s('"`[{<])[?#]\S*|[?#&][\w.~%[\]-]{1,64}=\S*/g;
+// What is put back after such a cut: a stack frame's `:line:col` and closing punctuation.
+const QUERY_TAIL = /(?::\d{1,7}:\d{1,7})?[)\]}>'"`,.;]{0,8}$/;
 
 /**
  * Removes what must never be stored: query strings and fragments (reset tokens, e-mails, session
@@ -29,7 +33,7 @@ const QUERY = /(?<=[\w/.~%-])[?#][^\s'"`()<>\]]*/g;
  */
 export function scrub(text: string): string {
   return text
-    .replace(QUERY, (q) => /(?::\d+)+$/.exec(q)?.[0] ?? "")
+    .replace(QUERY, (q) => QUERY_TAIL.exec(q)?.[0] ?? "")
     .replace(JWT, "<jwt>")
     .replace(BEARER, "$1 <token>")
     .replace(KEYLIKE, "<key>")

@@ -214,7 +214,8 @@ export const SCANNER_MIN_CAMPAIGNS = 3;
  * anon ids on the same campaign and path within a second, and many lone hits on `/` or `/api`
  * with no collision at all. So the unit is a chain of youtube-tagged visits (any campaign, any
  * path) with gaps up to SCANNER_GAP_MS, and a chain is scanner traffic when it has either
- *  - a collision: the same campaign and path from two different anon ids, or
+ *  - a collision: the same site, campaign and path from two different anon ids (one person has a
+ *    different id on each site, so across sites two ids prove nothing), or
  *  - at least SCANNER_MIN_CAMPAIGNS different campaigns.
  * Real viewers (a few per video per day) do neither. The whole chain is dropped, first hit
  * included. Returns weighted visits to subtract per campaign.
@@ -224,7 +225,7 @@ export function scannerVisits(visits: RawVisit[]): Map<string, number> {
   const flush = (chain: RawVisit[]) => {
     const anons = new Map<string, Set<string>>();
     for (const v of chain) {
-      const k = `${v.utm_campaign}\u0000${v.path}`;
+      const k = `${v.source}\u0000${v.utm_campaign}\u0000${v.path}`;
       const set = anons.get(k) ?? new Set<string>();
       set.add(v.anon);
       anons.set(k, set);
@@ -248,8 +249,8 @@ export function scannerVisits(visits: RawVisit[]): Map<string, number> {
 
 /**
  * Site visits for `youtube-%` campaigns come from ONE source: the raw rows, minus scanner chains,
- * summed per campaign with their sample weights. The grouped campaign query is capped at 50 rows,
- * so subtracting raw rows from it left a residue and dropped campaigns outside the top 50.
+ * summed per campaign with their sample weights. The grouped campaign query is capped,
+ * so subtracting raw rows from it left a residue and dropped campaigns outside the cap.
  * Store clicks stay as the campaign query reports them (a scanner clicks nothing); a campaign
  * absent from that list gets 0 clicks and its visits all the same.
  */

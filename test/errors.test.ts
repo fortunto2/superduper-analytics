@@ -24,6 +24,31 @@ describe("scrub", () => {
     expect(scrub("https://x.co/reset#k=secret")).toBe("https://x.co/reset");
   });
 
+  it.each([
+    ["a colon", "https://x.co/reset?t=12:30&token=SECRET failed", "https://x.co/reset failed"],
+    ["a colon before the token itself", "https://x.co/reset?token=ab:SECRET", "https://x.co/reset"],
+    ["a bracket", "GET /a?f=(x)&token=SECRET failed", "GET /a failed"],
+    ["a square bracket", "/a?ids[]=1&token=SECRET", "/a"],
+    ["a quote", "/a?q=it's&token=SECRET", "/a"],
+    ["one-time digits after a colon", "/a?code=u:123456", "/a"],
+    ["a frame's position after it", "at f (https://x.co/a.js?a=(b)&token=SECRET:12:5)", "at f (https://x.co/a.js:12:5)"],
+    ["no path before it", "bad url '?token=SECRET'", "bad url ''"],
+    ["the ? already cut by an older client", "https://x.co/reset:30&token=SECRET", "https://x.co/reset:30"],
+    ["a space inside the query", "/a?name=John Smith&token=SECRET", "/a Smith"],
+  ])("leaves nothing of a query that holds %s", (_l, text, want) => {
+    expect(scrub(text)).toBe(want);
+  });
+
+  it("leaves prose alone: an error number is not a fragment", () => {
+    expect(scrub("Minified React error #418; R&D (#7)")).toBe("Minified React error #418; R&D (#7)");
+  });
+
+  it("stays fast on a hostile message", () => {
+    const from = Date.now();
+    for (const c of ["?", "&", ")", "a?", "?a", ")?:1:1"]) scrub(c.repeat(8192 / c.length));
+    expect(Date.now() - from).toBeLessThan(500);
+  });
+
   it("removes e-mails, JWTs, bearer tokens and key-shaped secrets", () => {
     const out = scrub(
       "user jane.doe+1@mail.example.com token eyJhbGciOiJI.eyJzdWIiOiIxMjM0.SflKxwRJSMeKKF2QT4 " +

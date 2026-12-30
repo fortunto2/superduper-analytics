@@ -355,7 +355,7 @@ describe("окно запроса — параметр, а не подмена �
     // LIMIT 60 — это про панель. В архив должны попасть все страницы всех сайтов за день,
     // иначе тихий сайт исчезает из истории безвозвратно: Analytics Engine стирает через 90 дней.
     expect(buildPagesQuery("events", { day: "2026-08-03" }, 1000)).toContain("LIMIT 1000");
-    expect(buildPagesQuery("events", 7)).toContain("LIMIT 60");
+    expect(buildPagesQuery("events", 7)).toContain("LIMIT 10000");
   });
 });
 

@@ -87,7 +87,7 @@
 
 /** Bumped when the served snippet changes. It is the ETag, so a stale browser revalidates
  * with a 304 instead of downloading the string again — see the /sda.js route. */
-export const SNIPPET_VERSION = "10";
+export const SNIPPET_VERSION = "11";
 
 /** An hour: long enough to be free in practice, short enough that a fix lands the same day. */
 export const SNIPPET_CACHE_SECONDS = 3600;
@@ -150,7 +150,7 @@ history[m]=function(){var r=orig.apply(this,arguments);route();return r}
 w.addEventListener("popstate",route);
 var own=location.origin,allow=(s&&s.dataset.errorsAllow||"").split(","),errs=0,eseen={};
 function ours(u){if(!u)return 1;if(/extension:/.test(u))return 0;var o=u.match(/^[a-z]+:[/][/]([^/]+)/);return !o||o[0]==own||allow.indexOf(o[1])>=0}
-function clean(t){return String(t||"").slice(0,3000).replace(/([a-z0-9/._-])[?#][^ ):'"]*/gi,"$1").replace(/[a-z0-9._%+-]+@[a-z0-9-]+[.][a-z.]+/gi,"<email>")}
+function clean(t){return String(t||"").slice(0,3000).replace(/([^ ('"])[?#].*?((:[0-9]+:[0-9]+)?[)'"]*( |$))/gm,"$1$2").replace(/[a-z0-9._%+-]+@[a-z0-9-]+[.][a-z.]+/gi,"<email>")}
 function em(x,f){return x&&x.message?(x.name||"Error")+": "+x.message:f}
 function rep(kind,msg,stack,file){
 msg=clean(msg);stack=clean(stack);

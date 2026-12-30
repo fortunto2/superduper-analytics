@@ -39,7 +39,8 @@ describe("the snippet as shipped", () => {
     );
     const bytes = (await gz.arrayBuffer()).byteLength;
     // 1400 → 2000 on 06.12.2026 with the brotli budget (error capture, see cli/size.mjs).
-    expect(bytes).toBeLessThan(2000);
+    // 2000 → 2050 on 30.12.2026, again with the brotli budget (a query is cut whole, cli/size.mjs).
+    expect(bytes).toBeLessThan(2050);
   });
 
   // 2.5 → 2.75 KB on 30.10.2026 for `?sda=off`, the owner's opt-out (~105 raw bytes). Raised
@@ -528,6 +529,18 @@ describe("catching what breaks on the page", () => {
     const errs = errorsOf(sent);
     expect(errs).toHaveLength(1);
     expect(errs[0]?.error).toEqual({ kind: "error", message: "TypeError: x is undefined", stack: "TypeError: x is undefined\n    at f (https://example.com/app.js:3:9)" });
+  });
+
+  it("cuts a query whole, whatever it holds: a colon or a bracket does not end it", () => {
+    const { sent, hide, fire } = run("superduperai");
+    const stack = "Error: x\n    at f (https://example.com/app.js?a=(b)&token=SECRET:3:9)";
+    fire("unhandledrejection", { reason: { message: "GET /reset?t=12:30&token=SECRET 'https://example.com/b?x=(1)&token=SECRET' React #418", stack } });
+    hide();
+    expect(errorsOf(sent)[0]?.error).toEqual({
+      kind: "rejection",
+      message: "Error: GET /reset 'https://example.com/b' React #418",
+      stack: "Error: x\n    at f (https://example.com/app.js:3:9)",
+    });
   });
 
   it("reports an unhandled rejection, and strips e-mails from the message", () => {

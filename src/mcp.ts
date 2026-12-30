@@ -33,7 +33,7 @@ import { fetchOverview, isReporting, type Overview, type OverviewEnv } from "./o
 import { fetchRetention, LEAD_IN_DAYS } from "./retention";
 import { fetchNetwork } from "./network";
 import { METRIC_SLOTS } from "./registry";
-import { fetchMetric } from "./stats";
+import { fetchMetric, topPerSource } from "./stats";
 import { fetchConversion } from "./conversion";
 import { RETENTION_DAYS, UNTRUSTED_NOTE, untrustedBlock, visitorText } from "./schema";
 import { readErrors } from "./errors/store";
@@ -467,6 +467,11 @@ function trafficText(overview: Overview, days: number): ToolResult {
   return { text: text.join("\n") };
 }
 
+/** Rows per product in a text answer: every product is there, none fills the page. */
+const TEXT_ROWS_PER_SOURCE = 10;
+const cutNote = (shown: number, all: number) =>
+  shown < all ? `, ${shown} shown: the top ${TEXT_ROWS_PER_SOURCE} of each product` : "";
+
 function campaignsText(overview: Overview, days: number): ToolResult {
   const { stats } = overview;
   const list = stats.campaigns ?? [];
@@ -477,7 +482,8 @@ function campaignsText(overview: Overview, days: number): ToolResult {
         "the first tagged link is published.",
     };
   }
-  const rows = list.map(c => {
+  const shown = topPerSource(list, TEXT_ROWS_PER_SOURCE);
+  const rows = shown.map(c => {
     const channel = [c.utm_source, c.utm_medium].filter(Boolean).join(" / ") || "unknown";
     return (
       `- ${visitorText(c.utm_campaign)} (${visitorText(channel)}) on ${c.source} — visits ${c.page_views}, ` +
@@ -487,7 +493,7 @@ function campaignsText(overview: Overview, days: number): ToolResult {
   });
   return {
     text: [
-      `Last ${days} day(s), ${list.length} campaign tag(s).`,
+      `Last ${days} day(s), ${list.length} campaign tag(s)${cutNote(shown.length, list.length)}.`,
       "",
       ...untrustedBlock(rows),
       "",
@@ -506,11 +512,12 @@ function goalsText(overview: Overview, days: number): ToolResult {
         "data-sda-event, or nobody clicked what is.",
     };
   }
+  const shown = topPerSource(goals, TEXT_ROWS_PER_SOURCE);
   return {
     text: [
-      `Last ${days} day(s), ${goals.length} goal row(s).`,
+      `Last ${days} day(s), ${goals.length} goal row(s)${cutNote(shown.length, goals.length)}.`,
       "",
-      ...untrustedBlock(goals.map(
+      ...untrustedBlock(shown.map(
         g =>
           `- ${g.name} on ${g.source}${g.placement ? ` (${visitorText(g.placement)})` : ""} — ${g.count}`,
       )),

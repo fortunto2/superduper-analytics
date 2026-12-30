@@ -153,6 +153,26 @@ describe("fetchStats against a stubbed SQL API", () => {
     expect(seen?.body).toContain("INTERVAL '14' DAY");
   });
 
+  it("keeps a quiet product's rows, however many a loud one has", async () => {
+    const loud = Array.from({ length: 200 }, (_, i) => ({ source: "life2film", key: `/p${i}`, name: `g${i}`, utm_campaign: `c${i}`, page_views: 900 - i, count: 900 - i }));
+    const quiet = { source: "books", key: "/quiet", name: "file_downloaded", utm_campaign: "nest-01", page_views: 1, count: 1 };
+    const limits: string[] = [];
+    const result = await withFetch(
+      async (_input, init) => {
+        limits.push(...(String(init?.body).match(/LIMIT \d+/g) ?? []));
+        return Response.json({ data: [...loud, quiet] });
+      },
+      () => fetchStats(env, 7),
+    );
+    if (!result.ok) throw new Error("expected success");
+    const { campaigns, referrers, pages, countries, goals } = result.stats;
+    for (const list of [campaigns, referrers, pages, countries, goals]) {
+      expect(list?.filter((r) => r.source === "books")).toHaveLength(1);
+      expect(list?.filter((r) => r.source === "life2film")).toHaveLength(60);
+    }
+    expect(new Set(limits)).toEqual(new Set(["LIMIT 10000"]));
+  });
+
   it("reports an upstream failure as 502 instead of pretending there were no events", async () => {
     const result = await withFetch(
       async () => new Response("Authentication error", { status: 401 }),

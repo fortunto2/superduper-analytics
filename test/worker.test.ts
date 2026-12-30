@@ -74,6 +74,22 @@ describe("POST /e", () => {
     }
   });
 
+  it("gives one browser a different id on each source, and the same one within a source", async () => {
+    const spy = vi.spyOn(env.EVENTS, "writeDataPoint").mockImplementation(() => undefined);
+    try {
+      const headers = { "cf-connecting-ip": "203.0.113.50", "user-agent": "Mozilla/5.0 Chrome/140" };
+      const res = await post(batch(pageView, pageView, { ...pageView, source: "life2film" }), { headers });
+      expect(res.status).toBe(204);
+      const [a, b, other] = spy.mock.calls.map((call) => call[0]?.blobs?.[7]);
+      expect(a).toMatch(/^[0-9a-f]{16}$/);
+      expect(b).toBe(a);
+      expect(other).toMatch(/^[0-9a-f]{16}$/);
+      expect(other).not.toBe(a);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("refuses the events only the signed Mailroom hook may report", async () => {
     // Read from the hook's own table, so an event added there and not reserved fails here.
     const names = [...String(mailroomSource).matchAll(/": "(email_\w+)"/g)].map((m) => m[1]!);

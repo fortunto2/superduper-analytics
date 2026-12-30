@@ -15,8 +15,8 @@ export type EdgeContext = {
   /** From `request.cf` or CF-IPCountry — never from the client. */
   country?: string;
   userAgent?: string;
-  /** Derived from IP + UA + the UTC date — see anon.ts. Authoritative for web. */
-  anon?: string;
+  /** The edge-derived id for one source — see anon.ts. Authoritative for web. */
+  anon?: (source: string) => string | undefined;
   /** From `request.cf.asn` — the network the request came from. Never from the client. */
   asn?: number;
   /**
@@ -278,6 +278,7 @@ function enrich(
 ): EnrichedEvent {
   // Заглушку отбрасываем ДО выбора, чтобы «прислал мусор» вело себя ровно как «не прислал».
   const claimed = usableAnon(event.anon);
+  const derived = edge.anon?.(event.source);
   // Скраб и отпечаток здесь, а не у клиента: ingest открыт, и клиенту не верят ни в том, что
   // он вычистил адреса, ни в том, как он назвал ошибку.
   const error = event.error ? toSample(event.error) : undefined;
@@ -298,7 +299,7 @@ function enrich(
     // A browser cannot choose its own identity: for web the edge-derived id wins outright,
     // because anything else would let a page claim to be a thousand different people. Apps
     // have no IP stability to derive from and send an install-scoped UUID instead.
-    anon: event.platform === "web" ? (edge.anon ?? claimed) : (claimed ?? edge.anon),
+    anon: event.platform === "web" ? (derived ?? claimed) : (claimed ?? derived),
     ua_kind: classify(event, edge),
     asn: event.platform === "web" && edge.asn !== undefined ? String(edge.asn) : undefined,
     device: event.platform === "web" ? deviceClass(edge.userAgent) : undefined,
@@ -310,6 +311,14 @@ function enrich(
     fingerprint: error?.fingerprint,
     error,
   };
+}
+
+/** The registered sources a raw body names, before validation: whose ids the edge must derive. */
+export function sourcesIn(body: unknown): string[] {
+  const events = (body as { events?: unknown } | null | undefined)?.events;
+  if (!Array.isArray(events)) return [];
+  const named = events.map((e: { source?: unknown } | null | undefined) => e?.source);
+  return [...new Set(named)].filter((s): s is string => typeof s === "string" && isKnownSource(s));
 }
 
 /**
