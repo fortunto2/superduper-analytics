@@ -7,9 +7,9 @@ import { readChannels } from "../../src/reach/store";
 const statements = schemaSql.replace(/--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean);
 const NOW = Date.parse("2026-12-30T15:00:00Z");
 const reading = (day: string, network: string, name: string, followers: number | null) =>
-  env.STORES.prepare("INSERT INTO channel_reach VALUES (?1, ?2, ?3, ?4, NULL)").bind(day, network, name, followers);
-const post = (at: string, network: string, name: string, views: number | null) =>
-  env.STORES.prepare("INSERT INTO channel_posts VALUES (?1, ?2, ?3, ?4, ?5, ?3)").bind(network, name, at, Date.parse(at), views);
+  env.STORES.prepare(`INSERT INTO channel_reach VALUES (?1, ?2, ?3, ?4, '{"shorts":7,"long":70}')`).bind(day, network, name, followers);
+const post = (at: string, network: string, name: string, views: number | null, kind = "shorts") =>
+  env.STORES.prepare("INSERT INTO channel_posts VALUES (?1, ?2, ?3, ?4, ?5, ?3, ?6)").bind(network, name, at, Date.parse(at), views, kind);
 
 beforeEach(async () => {
   await env.STORES.batch(statements.map((s) => env.STORES.prepare(s)));
@@ -50,12 +50,23 @@ describe("readChannels", () => {
       post("2026-12-23T23:59:59Z", "youtube", "demo", 1000), post("2026-12-24T00:00:00Z", "youtube", "demo", 5),
       post("2026-12-30T00:00:00Z", "youtube", "demo", 7), post("2026-12-30T14:00:00Z", "youtube", "demo", null),
     ]);
-    const week = (await readChannels(env.STORES, 7, NOW))[1]!.now!;
+    const week = (await readChannels(env.STORES, 7, NOW))[1]!.now!.parts[0]!;
     expect(week.bars.map((b) => b.posts)).toEqual([1, 0, 0, 0, 0, 0, 2]);
     expect([week.bars[0]!.from, week.bars[6]!.from, week.posts, week.views]).toEqual(["2026-12-24", "2026-12-30", 3, 12]);
     expect(week.latest.map((p) => p.views)).toEqual([null, 7, 5, 1000]);
-    const year = (await readChannels(env.STORES, 365, NOW))[1]!.now!;
+    const year = (await readChannels(env.STORES, 365, NOW))[1]!.now!.parts[0]!;
     expect([year.bars.length, year.bars[51]!.posts, year.bars[50]!.posts, year.views]).toEqual([52, 3, 1, 1012]);
+  });
+
+  it("keeps YouTube's formats apart, each with its own level, and leaves out a format never posted", async () => {
+    await env.STORES.batch([
+      reading("2026-12-30", "youtube", "demo", 1), reading("2026-12-30", "telegram", "chat", 1),
+      post("2026-12-29T10:00:00Z", "youtube", "demo", 500, "long"), post("2026-12-29T11:00:00Z", "youtube", "demo", 5),
+      post("2026-12-29T12:00:00Z", "telegram", "chat", 9, ""),
+    ]);
+    const all = await readChannels(env.STORES, 30, NOW);
+    expect(all[1]!.now!.parts.map((p) => [p.kind, p.posts, p.views, p.typical, p.latest.length])).toEqual([["shorts", 1, 5, 7, 1], ["long", 1, 500, 70, 1]]);
+    expect(all[2]!.now!.parts.map((p) => [p.kind, p.views, p.typical])).toEqual([["", 9, null]]);
   });
 
   it("lists our channels before the first reading", async () => {

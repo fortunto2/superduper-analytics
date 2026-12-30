@@ -277,7 +277,7 @@ CREATE TABLE IF NOT EXISTS channel_reach (
   network   TEXT NOT NULL,
   name      TEXT NOT NULL,     -- the handle without @
   followers INTEGER,           -- NULL: the network did not say
-  typical   INTEGER,           -- views the next post will probably get; NULL: no post older than two days
+  typicals  TEXT NOT NULL DEFAULT '{}', -- JSON by kind: views the next post will probably get; no kind: nothing older than two days
   PRIMARY KEY (day, network, name)
 ) WITHOUT ROWID;
 
@@ -289,6 +289,7 @@ CREATE TABLE IF NOT EXISTS channel_posts (
   at      INTEGER NOT NULL,    -- ms, when it was published
   views   INTEGER,             -- by the last reading; NULL: the network hides them (Instagram photos)
   title   TEXT NOT NULL,
+  kind    TEXT NOT NULL DEFAULT '', -- YouTube: shorts | long | live, as YouTube sorts them; '' elsewhere
   PRIMARY KEY (network, name, url)
 ) WITHOUT ROWID;
 
