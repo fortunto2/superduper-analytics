@@ -39,16 +39,16 @@ describe("the snippet as shipped", () => {
     );
     const bytes = (await gz.arrayBuffer()).byteLength;
     // 1400 → 2000 on 06.12.2026 with the brotli budget (error capture, see cli/size.mjs).
-    // 2000 → 2100 on 30.12.2026, again with the brotli budget (a query is cut whole, cli/size.mjs).
-    expect(bytes).toBeLessThan(2100);
+    // 2000 → 2150 on 30.12.2026, again with the brotli budget (a query is cut whole, cli/size.mjs).
+    expect(bytes).toBeLessThan(2150);
   });
 
   // 2.5 → 2.75 KB on 30.10.2026 for `?sda=off`, the owner's opt-out (~105 raw bytes). Raised
   // deliberately: brotli, the budget a visitor pays, stayed under its 1200 in `make check`.
   // 2.75 → 4 KB on 06.12.2026 for error capture (~1.25 KB raw, +516 brotli; see cli/size.mjs).
-  // 4096 → 4160 on 30.12.2026, the same change as the two budgets above.
+  // 4096 → 4250 on 30.12.2026, the same change as the two budgets above.
   it("stays near 4 KB raw, so nothing careless creeps in under cover of compression", () => {
-    expect(new TextEncoder().encode(SNIPPET).length).toBeLessThan(4160);
+    expect(new TextEncoder().encode(SNIPPET).length).toBeLessThan(4250);
   });
 
   it("is syntactically valid — it is a string, so nothing else would catch a typo", () => {
@@ -574,6 +574,23 @@ describe("catching what breaks on the page", () => {
     fire("error", { target: { tagName: "IMG", src: "data:image/png;base64,iVBORw0KGgoSECRET" } });
     hide();
     expect(errorsOf(sent)[0]?.error?.message).toBe("img failed to load: data:image/png;base64");
+  });
+
+  it("does the same with spaces in the file, a bracket in the path and every form of an address", () => {
+    const { sent, hide, fire } = run("superduperai");
+    fire("error", { target: { tagName: "IMG", src: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg">SECRET</svg>' } });
+    fire("error", { target: { tagName: "IMG", src: "https://example.com/a(?SECRET" } });
+    fire("unhandledrejection", { reason: {
+      message: "o'connor@example.com jane@sub.my-site.com jane%40example.com /(?<=a)b/",
+      stack: "Error: x\n    at f (data:text/javascript,throw%201:12:4)",
+    } });
+    hide();
+    expect(errorsOf(sent).map((e) => e.error?.message)).toEqual([
+      "img failed to load: data:image/svg+xml",
+      "img failed to load: /a(",
+      "Error: <email> <email> <email> /(?<=a)b/",
+    ]);
+    expect(errorsOf(sent)[2]?.error?.stack).toBe("Error: x\n    at f (data:text/javascript:12:4)");
   });
 
   it("does not call a <source> broken when its media query passed it over — the browser fires the same error", () => {

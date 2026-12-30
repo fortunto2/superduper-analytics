@@ -42,8 +42,19 @@ describe("scrub", () => {
   });
 
   it("keeps the type of an inline file and none of its content", () => {
-    expect(scrub("img failed to load: data:image/png;base64,iVBORw0KGgo/+= at x")).toBe("img failed to load: data:image/png;base64 at x");
+    expect(scrub("img failed to load: data:image/png;base64,iVBORw0KGgo/+= at x\nnext")).toBe("img failed to load: data:image/png;base64\nnext");
+    expect(scrub('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg">SECRET</svg>')).toBe("data:image/svg+xml");
+    expect(scrub("    at f (data:text/javascript,throw%201:12:4)")).toBe("    at f (data:text/javascript:12:4)");
     expect(scrub("no data: 5, 6")).toBe("no data: 5, 6");
+  });
+
+  it("knows an address with an apostrophe, a hyphen in its domain or an encoded @", () => {
+    expect(scrub("no o'connor@example.com, 'jane@sub.my-site.com', jane%40example.com")).toBe("no <email>, '<email>', <email>");
+  });
+
+  it("cuts a query after a bracket inside a path, and leaves a regex literal alone", () => {
+    expect(scrub("GET https://x.co/a(?SECRET and /a(#SECRET")).toBe("GET https://x.co/a( and /a(");
+    expect(scrub("Invalid regular expression: /(?<=a)b/: invalid group")).toBe("Invalid regular expression: /(?<=a)b/: invalid group");
   });
 
   it("knows an address with its @ encoded", () => {

@@ -23,7 +23,7 @@ import {
   segmentUrls,
 } from "./analytics-reports";
 import type { StoreRow } from "./schema";
-import { readSync, writeRows, writeSync } from "./db";
+import { clearNotes, readSync, writeRows, writeSync } from "./db";
 import { dayBefore, daysBetween, RESTATEMENT_DAYS, utcDay } from "./schema";
 
 /**
@@ -253,7 +253,9 @@ export async function syncStoreAnalytics(
 
         for (const instance of instances) {
           const urls = await segmentUrls(token, instance.id);
-          // Not ready yet: read again on the next runs, while it is inside the restatement window.
+          // Not ready yet. The days after it still move the watermark, and the restatement window
+          // asks for this one again on every run of the next week. Waiting for it longer would let one
+          // instance that never gets a file re-read all the later ones, every night, for every app.
           if (urls.length === 0) {
             result.notes.push(`${app.id}: ${instance.day} has no files yet`);
             continue;
@@ -266,7 +268,8 @@ export async function syncStoreAnalytics(
           }
           result.rows += await writeRows(env.STORES, mergeSegments(parts), now);
           result.days += 1;
-          through.set(app.id, instance.day);
+          // A restated day is older than the watermark, and a failure right after it must not pull it back.
+          through.set(app.id, [instance.day, since ?? ""].sort().pop()!);
           if (result.from === "" || instance.day < result.from) result.from = instance.day;
           if (instance.day > result.to) result.to = instance.day;
         }
@@ -283,6 +286,9 @@ export async function syncStoreAnalytics(
     for (const id of errors.keys()) {
       if (!through.has(id)) through.set(id, previous.get(id) ?? dayBefore(utcDay(now), NEVER_FETCHED_DAYS));
     }
+    // Nothing new and no failure: yesterday's error is over, though no row is written for the app.
+    const settled = apps.map((a) => a.id as string).filter((id) => !through.has(id));
+    await clearNotes(env.STORES, pass.provider, settled);
     await writeSync(env.STORES, pass.provider, through, now, new Map([...errors].map(([id, e]) => [id, e.slice(0, 500)])));
   }
   return passes.map((p) => p.result);

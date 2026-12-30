@@ -68,6 +68,17 @@ export async function writeSync(
   );
 }
 
+/** Drops the error of a run that has since gone well. `ran` stays: no data came, and the row says so. */
+export async function clearNotes(db: D1Database, provider: string, sources: readonly string[]): Promise<void> {
+  if (sources.length === 0) return;
+  await db
+    .prepare(
+      `UPDATE store_sync SET note = '' WHERE provider = ? AND note <> '' AND source IN (${sources.map(() => "?").join(", ")})`,
+    )
+    .bind(provider, ...sources)
+    .run();
+}
+
 export type StoreTotal = {
   source: string;
   provider: string;

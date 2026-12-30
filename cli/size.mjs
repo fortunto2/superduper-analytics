@@ -16,10 +16,10 @@ import { readFileSync } from "node:fs";
 // resources): +516 brotli. Considered a lazy second script loaded on the first error (~150
 // bytes here), rejected for now: a page that dies on load is exactly when a second request may
 // never happen, and that page is the one worth seeing.
-// 1750 → 1840 on 30.12.2026: a query is cut whole and an inline file loses its content before they
-// leave the browser (+80 brotli). The short rule stopped at the first colon or bracket and sent the
+// 1750 → 1880 on 30.12.2026: a query is cut whole and an inline file loses its content before they
+// leave the browser (+120 brotli). The short rule stopped at the first colon or bracket and sent the
 // rest, tokens included. The dead guards around the script tag were dropped in the same pass.
-const BROTLI_MAX = 1840;
+const BROTLI_MAX = 1880;
 
 const source = readFileSync(new URL("../src/snippet.ts", import.meta.url), "utf8");
 const body = source.match(/export const SNIPPET = `([\s\S]*?)`;\n/)?.[1];

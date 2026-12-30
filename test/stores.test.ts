@@ -556,4 +556,22 @@ describe("a night Apple refused every day of the sales report", () => {
     expect(rows.find((r) => r.source === bad!.id)).toMatchObject({ through: "2026-12-10", note: expect.stringContaining("403") });
     expect(rows.find((r) => r.source === good!.id)).toMatchObject({ through: "2026-12-22", note: "" });
   });
+
+  it("keeps the watermark when a restated day is read and the next one fails, and drops a note that is over", async () => {
+    const [app, quiet] = onAppStore(APPS);
+    await writeSync(env.STORES, "appstore-downloads", new Map([[app!.id as string, "2026-12-23"], [quiet!.id as string, "2026-12-20"]]), 1, "old 403");
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("/analyticsReportRequests?")) return Response.json({ data: [{ id: url.includes(`/apps/${app!.storeId}/`) ? "q" : "none", attributes: { accessType: "ONGOING" } }] });
+      if (url.includes("/reports?")) return Response.json({ data: url.includes("/none/") ? [] : [{ id: "r", attributes: { name: "App Downloads Standard" } }] });
+      if (url.includes("/instances?")) return Response.json({ data: ["22", "23"].map((d) => ({ id: d, attributes: { processingDate: `2026-12-${d}` } })) });
+      if (url.includes("/segments?")) return url.includes("/23/") ? new Response("oops", { status: 500 }) : Response.json({ data: [{ attributes: { url: "https://files.example/s" } }] });
+      const tsv = "Date\tDownload Type\tTerritory\tCounts\n2026-12-22\tFirst-time download\tUS\t2";
+      return new Response(new Response(tsv).body!.pipeThrough(new CompressionStream("gzip")));
+    }));
+    await syncStoreAnalytics({ ...keys, STORES: env.STORES }, NIGHT);
+    const rows = (await env.STORES.prepare("SELECT source, through, ran, note FROM store_sync WHERE provider = 'appstore-downloads'").all()).results;
+    expect(rows.find((r) => r.source === app!.id)).toMatchObject({ through: "2026-12-23", note: expect.stringContaining("500") });
+    expect(rows.find((r) => r.source === quiet!.id)).toMatchObject({ through: "2026-12-20", ran: 1, note: "" });
+  });
 });
