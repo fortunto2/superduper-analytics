@@ -6,7 +6,8 @@
  * Sinks are not here — they are step 2 of the build order, and they consume `EnrichedEvent`.
  */
 import { isKnownSource } from "./registry";
-import { toSample } from "./errors/fingerprint";
+import { EDGE_ID_PREFIX } from "./anon";
+import { scrubSecrets, toSample } from "./errors/fingerprint";
 import { Batch, MAX_FREEFORM_BYTES, type EnrichedEvent, type Event } from "./schema";
 
 export type EdgeContext = {
@@ -122,12 +123,12 @@ export function edgeBotReason(edge: Pick<EdgeContext, "asn" | "acceptLanguage">)
   return undefined;
 }
 
-/** Query strings and fragments carry tokens and PII. Neither is worth keeping. */
+/** Query strings and fragments carry tokens and PII, and an address can sit in the path itself. */
 export function cleanPath(path: string | undefined): string | undefined {
   if (path === undefined) return undefined;
   const cut = path.search(/[?#]/);
   const stripped = cut === -1 ? path : path.slice(0, cut);
-  return stripped === "" ? undefined : (savedCopyPath(stripped) ?? stripped);
+  return stripped === "" ? undefined : scrubSecrets(savedCopyPath(stripped) ?? stripped);
 }
 
 /**
@@ -299,7 +300,7 @@ function enrich(
     // A browser cannot choose its own identity: for web only the edge-derived id counts, and
     // without one there is none, because a claimed id could be the same on two sites. Apps
     // have no IP stability to derive from and send an install-scoped UUID instead.
-    anon: event.platform === "web" ? derived : (claimed ?? derived),
+    anon: event.platform === "web" ? derived : (claimed ?? (derived && EDGE_ID_PREFIX + derived)),
     ua_kind: classify(event, edge),
     asn: event.platform === "web" && edge.asn !== undefined ? String(edge.asn) : undefined,
     device: event.platform === "web" ? deviceClass(edge.userAgent) : undefined,

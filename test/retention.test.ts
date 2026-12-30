@@ -75,6 +75,7 @@ describe("buildRetentionQuery", () => {
   it("returns a row per install-DAY, because a cohort needs the days themselves", () => {
     expect(sql).toContain("toDate(timestamp) AS day");
     expect(sql).toContain("GROUP BY source, platform, anon, day");
+    expect(sql).toContain("blob8 NOT LIKE 'e-%'");
     // Свёрнутое число суток здесь больше не считается: из него не выводится «вернулся на первые».
     expect(sql).not.toContain("days_active");
   });

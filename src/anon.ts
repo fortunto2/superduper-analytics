@@ -18,6 +18,13 @@ import { utcDay } from "./days";
 /** 16 hex characters. Enough that collisions are the NAT case, short enough to stay cheap. */
 const ID_LENGTH = 16;
 
+/**
+ * Marks an id the edge derived for an app that sent none (an installer, a script). It rotates at
+ * midnight, so it may count people within a day and must never count as an install: retention
+ * leaves these out. A UUID cannot start with it.
+ */
+export const EDGE_ID_PREFIX = "e-";
+
 const utf8 = new TextEncoder();
 
 /**

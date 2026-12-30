@@ -15,7 +15,7 @@ export const MAX_STACK_BYTES = 4096;
 export const MAX_MESSAGE_CHARS = 500;
 
 // The lookbehind keeps it linear: without it a long run of letters is scanned again from each one.
-const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+(?:@|%40)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 const JWT = /\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g;
 const BEARER = /\b(Bearer|Basic)\s+[\w.~+/=-]{8,}/gi;
 // Provider-style secrets: sk_live_…, pk_…, rk_…, xoxb-…, ghp_…, AKIA…
@@ -32,6 +32,9 @@ const CLOSERS = /[)\]}>'"`,.;]{0,8}$/;
 const POSITION = /:\d{1,10}:\d{1,10}[)\]}>'"`,.;]{0,8}$/;
 const FRAME_LINE = /^\s*at\s|^[^@\s]*@\S+:\d+:\d+\s*$/;
 
+// The payload of an inline file: a failed preview would store the first bytes of the visitor's photo.
+const DATA_URL = /\b(data:[\w/+.;=-]{0,100}),\S*/gi;
+
 function cutQueries(line: string): string {
   const frame = FRAME_LINE.test(line);
   return line.replace(QUERY, (q) => (frame ? POSITION.exec(q)?.[0] : undefined) ?? CLOSERS.exec(q)?.[0] ?? "");
@@ -42,10 +45,12 @@ function cutQueries(line: string): string {
  * ids live there), e-mail addresses, bearer tokens, JWTs and key-shaped strings.
  */
 export function scrub(text: string): string {
+  return scrubSecrets(text.replace(DATA_URL, "$1").split("\n").map(cutQueries).join("\n"));
+}
+
+/** What is secret or personal wherever it stands, in a path as much as in a message. */
+export function scrubSecrets(text: string): string {
   return text
-    .split("\n")
-    .map(cutQueries)
-    .join("\n")
     .replace(JWT, "<jwt>")
     .replace(BEARER, "$1 <token>")
     .replace(KEYLIKE, "<key>")

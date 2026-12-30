@@ -23,6 +23,7 @@
  * cut at the asked window turns every loyal old install into a new one that came back on D1, D3
  * and D7. The read is therefore always the whole hot store, and the window only selects from it.
  */
+import { EDGE_ID_PREFIX } from "./anon";
 import { DAY_MS, dayBefore, utcDay } from "./days";
 import { RETENTION_DAYS } from "./schema";
 import {
@@ -219,6 +220,8 @@ export function buildRetentionQuery(dataset: string, days: number): string {
     // Пустой anon — приложение старой версии, ещё не научившееся его слать. Считать его за
     // одну общую установку значило бы склеить всех пользователей в одного очень лояльного.
     "  AND blob8 != ''",
+    // An app that sent no id got a daily one from the edge: each day would be a new install.
+    `  AND blob8 NOT LIKE '${EDGE_ID_PREFIX}%'`,
     "  AND blob9 != 'bot'",
     "GROUP BY source, platform, anon, day",
     "ORDER BY events DESC",

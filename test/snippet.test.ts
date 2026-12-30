@@ -39,15 +39,16 @@ describe("the snippet as shipped", () => {
     );
     const bytes = (await gz.arrayBuffer()).byteLength;
     // 1400 → 2000 on 06.12.2026 with the brotli budget (error capture, see cli/size.mjs).
-    // 2000 → 2050 on 30.12.2026, again with the brotli budget (a query is cut whole, cli/size.mjs).
-    expect(bytes).toBeLessThan(2050);
+    // 2000 → 2100 on 30.12.2026, again with the brotli budget (a query is cut whole, cli/size.mjs).
+    expect(bytes).toBeLessThan(2100);
   });
 
   // 2.5 → 2.75 KB on 30.10.2026 for `?sda=off`, the owner's opt-out (~105 raw bytes). Raised
   // deliberately: brotli, the budget a visitor pays, stayed under its 1200 in `make check`.
   // 2.75 → 4 KB on 06.12.2026 for error capture (~1.25 KB raw, +516 brotli; see cli/size.mjs).
-  it("stays under 4 KB raw, so nothing careless creeps in under cover of compression", () => {
-    expect(new TextEncoder().encode(SNIPPET).length).toBeLessThan(4096);
+  // 4096 → 4160 on 30.12.2026, the same change as the two budgets above.
+  it("stays near 4 KB raw, so nothing careless creeps in under cover of compression", () => {
+    expect(new TextEncoder().encode(SNIPPET).length).toBeLessThan(4160);
   });
 
   it("is syntactically valid — it is a string, so nothing else would catch a typo", () => {
@@ -566,6 +567,13 @@ describe("catching what breaks on the page", () => {
     const errs = errorsOf(sent);
     expect(errs).toHaveLength(1);
     expect(errs[0]?.error).toMatchObject({ kind: "resource", message: "img failed to load: /img/hero.webp" });
+  });
+
+  it("never sends the content of an inline file that failed", () => {
+    const { sent, hide, fire } = run("superduperai");
+    fire("error", { target: { tagName: "IMG", src: "data:image/png;base64,iVBORw0KGgoSECRET" } });
+    hide();
+    expect(errorsOf(sent)[0]?.error?.message).toBe("img failed to load: data:image/png;base64");
   });
 
   it("does not call a <source> broken when its media query passed it over — the browser fires the same error", () => {

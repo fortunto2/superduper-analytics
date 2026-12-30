@@ -7,8 +7,8 @@
  * возвращённого пользователя в нового и завышают приток ровно настолько, насколько продукт
  * переустанавливают.
  */
-import { describe, expect, it } from "vitest";
-import { appleError, parseDownloads, parseDownloadsByCampaign, parseInstallDeletion, parsePurchases } from "../src/stores/analytics-reports";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { appleError, listInstances, mergeSegments, parseDownloads, parseDownloadsByCampaign, parseInstallDeletion, parsePurchases } from "../src/stores/analytics-reports";
 
 const HEADER =
   "Date\tApp Name\tApp Apple Identifier\tEvent\tDownload Type\tApp Version\tDevice\t" +
@@ -224,5 +224,30 @@ describe("parsePurchases", () => {
 
   it("refuses a file without the proceeds column instead of reading Counts", () => {
     expect(() => parsePurchases("Date\tTerritory\tCounts\n2026-12-01\tUS\t3", "life2film")).toThrow(/Proceeds in USD/);
+  });
+});
+
+describe("what a day is made of", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("adds one key up across segments: Apple cuts a big day anywhere", () => {
+    const a = parseInstallDeletion(tsv(row("2026-08-23", "Delete", "", "US", 3)), "life2film").rows;
+    const b = parseInstallDeletion(tsv(row("2026-08-23", "Delete", "", "US", 4), row("2026-08-23", "Delete", "", "DE", 1)), "life2film").rows;
+    expect(mergeSegments([a, b]).map((r) => [r.country, r.value])).toEqual([["US", 7], ["DE", 1]]);
+  });
+
+  it("skips an empty count instead of writing it as zero", () => {
+    const parsed = parseInstallDeletion(tsv(row("2026-08-23", "Delete", "", "US", 3).replace("\t3\t3", "\t\t")), "life2film");
+    expect(parsed).toEqual({ rows: [], skipped: 1 });
+  });
+
+  it("follows Apple to the next page, and only on Apple's own host", async () => {
+    const page = (id: string, next?: string) =>
+      Response.json({ data: [{ id, attributes: { processingDate: "2026-08-23" } }], links: { next } });
+    const fetched = vi.fn(async (url: string) =>
+      url.includes("cursor=2") ? page("b", "https://evil.example/v1/x") : page("a", "https://api.appstoreconnect.apple.com/v1/more?cursor=2"));
+    vi.stubGlobal("fetch", fetched);
+    expect((await listInstances("t", "r")).map((i) => i.id)).toEqual(["a", "b"]);
+    expect(fetched).toHaveBeenCalledTimes(2);
   });
 });

@@ -13,6 +13,7 @@ import {
   findReports,
   INSTALL_DELETION_REPORT,
   listInstances,
+  mergeSegments,
   parseDownloads,
   parseDownloadsByCampaign,
   parsePurchases,
@@ -52,6 +53,11 @@ export type SyncResult = {
  * `?from=` rather than something that happens by surprise on a Tuesday.
  */
 const FIRST_RUN_DAYS = 30;
+
+/** How long one refused day may hold the sales watermark back before the job gives it up. */
+const HELD_DAYS = FIRST_RUN_DAYS + 1;
+/** Older than anything App Analytics still holds, so a first good run after it fetches it all. */
+const NEVER_FETCHED_DAYS = 60;
 
 /**
  * Apple's summary report covers the whole vendor account, so twelve apps cost one request per
@@ -103,14 +109,16 @@ export async function syncAppStore(
   let rows = 0;
   let skipped = 0;
   let lastGood = "";
+  let refused = false;
   for (const day of days) {
     let tsv: string | null;
     try {
       tsv = await fetchSalesReport({ token, vendorNumber: ASC_VENDOR_NUMBER, day });
     } catch (error) {
-      // One bad day must not lose the days after it. Recorded and carried past, because the
-      // alternative — stopping — means a single transient 500 freezes the watermark forever.
+      // One bad day must not lose the days after it, so the run goes on; but the watermark stops
+      // before that day, or it would leave the window unfetched and nobody would ask again.
       notes.push(`${day}: ${String(error)}`);
+      refused = true;
       continue;
     }
     // 404 is the honest answer for a day with no sales at all. Nothing to write, and the
@@ -120,14 +128,20 @@ export async function syncAppStore(
       rows += await writeRows(env.STORES, rowsSalesWrites(parsed.rows), now);
       skipped += parsed.skipped;
     }
-    lastGood = day;
+    if (!refused) lastGood = day;
   }
 
   // One watermark per source, all the same day: the report is per-vendor, so either every app
   // in it is current or none is. A run where Apple refused every day is on record too, with the
   // watermark held where it was: without a row, the first night after the vendor number was set
   // (24 Dec 2026) failed and nothing anywhere said so.
-  const through = lastGood !== "" ? lastGood : (furthest ?? dayBefore(from, 1));
+  // It never moves back (a backfill of old days, a refusal inside the restatement window) and a
+  // backfill that starts past it does not jump the gap between them.
+  const reached = lastGood !== "" ? lastGood : dayBefore(from, 1);
+  const joins = furthest === undefined || from <= dayBefore(furthest, -1);
+  const through = [joins ? reached : "", furthest ?? "", explicitFrom === undefined ? dayBefore(to, HELD_DAYS) : ""]
+    .sort()
+    .pop()!;
   await writeSync(
     env.STORES,
     "appstore",
@@ -198,6 +212,7 @@ export async function syncStoreAnalytics(
       pass,
       previous: await readSync(env.STORES, pass.provider),
       through: new Map<string, string>(),
+      errors: new Map<string, string>(),
       result: { provider: pass.provider, days: 0, rows: 0, skipped: 0, from: "", to: "", notes: [] } as SyncResult,
     })),
   );
@@ -211,11 +226,14 @@ export async function syncStoreAnalytics(
     } catch (error) {
       // Одно приложение не должно уносить остальные: истёкший доступ или подвисший отчёт у
       // одного — это не причина не забрать данные по десяти другим.
-      for (const { result } of passes) result.notes.push(`${app.id}: ${String(error)}`);
+      for (const { result, errors } of passes) {
+        result.notes.push(`${app.id}: ${String(error)}`);
+        errors.set(app.id, `${app.id}: ${String(error)}`);
+      }
       continue;
     }
 
-    for (const { pass, previous, through, result } of passes) {
+    for (const { pass, previous, through, errors, result } of passes) {
       try {
         const reportId = reportIds.get(pass.report);
         if (reportId === undefined) {
@@ -234,11 +252,19 @@ export async function syncStoreAnalytics(
           .sort((a, b) => a.day.localeCompare(b.day));
 
         for (const instance of instances) {
-          for (const url of await segmentUrls(token, instance.id)) {
+          const urls = await segmentUrls(token, instance.id);
+          // Not ready yet: read again on the next runs, while it is inside the restatement window.
+          if (urls.length === 0) {
+            result.notes.push(`${app.id}: ${instance.day} has no files yet`);
+            continue;
+          }
+          const parts: StoreRow[][] = [];
+          for (const url of urls) {
             const parsed = pass.parse(await fetchSegment(url), app.id);
-            result.rows += await writeRows(env.STORES, parsed.rows, now);
+            parts.push(parsed.rows);
             result.skipped += parsed.skipped;
           }
+          result.rows += await writeRows(env.STORES, mergeSegments(parts), now);
           result.days += 1;
           through.set(app.id, instance.day);
           if (result.from === "" || instance.day < result.from) result.from = instance.day;
@@ -246,12 +272,18 @@ export async function syncStoreAnalytics(
         }
       } catch (error) {
         result.notes.push(`${app.id}: ${String(error)}`);
+        errors.set(app.id, `${app.id}: ${String(error)}`);
       }
     }
   }
 
-  for (const { pass, through, result } of passes) {
-    if (through.size > 0) await writeSync(env.STORES, pass.provider, through, now, result.notes.join("; ").slice(0, 500));
+  // A failed app leaves a row too, with its own error and the watermark where it was. Without it a
+  // night when every app failed wrote nothing, and a neighbour's success hid one app's failure.
+  for (const { pass, previous, through, errors } of passes) {
+    for (const id of errors.keys()) {
+      if (!through.has(id)) through.set(id, previous.get(id) ?? dayBefore(utcDay(now), NEVER_FETCHED_DAYS));
+    }
+    await writeSync(env.STORES, pass.provider, through, now, new Map([...errors].map(([id, e]) => [id, e.slice(0, 500)])));
   }
   return passes.map((p) => p.result);
 }

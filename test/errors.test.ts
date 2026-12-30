@@ -41,6 +41,15 @@ describe("scrub", () => {
     expect(scrub(text)).toBe(want);
   });
 
+  it("keeps the type of an inline file and none of its content", () => {
+    expect(scrub("img failed to load: data:image/png;base64,iVBORw0KGgo/+= at x")).toBe("img failed to load: data:image/png;base64 at x");
+    expect(scrub("no data: 5, 6")).toBe("no data: 5, 6");
+  });
+
+  it("knows an address with its @ encoded", () => {
+    expect(scrub("no route /u/jane%40mail.example.com/x")).toBe("no route /u/<email>/x");
+  });
+
   it("leaves prose alone: an error number is not a fragment", () => {
     expect(scrub("Minified React error #418; C# and R&D (#7)")).toBe("Minified React error #418; C# and R&D (#7)");
   });
@@ -119,6 +128,11 @@ describe("ingest", () => {
     expect(err?.error?.message).toBe("failed for <email>");
     expect(err?.error?.stack).not.toContain("?v=3");
     expect(err?.path).toBe("/tools/x");
+    const inPath = ingest(
+      { events: ["/u/jane@mail.example.com/x", "/u/jane%40mail.example.com", "/s/sk_live_abcdefghijklmn", "/blog/how-to"].map((path) => ({ source: "life2film", platform: "web", name: "page_viewed", path })) },
+      { now: 1 },
+    );
+    expect(inPath.ok && inPath.events.map((e) => e.path)).toEqual(["/u/<email>/x", "/u/<email>", "/s/<key>", "/blog/how-to"]);
     expect(view?.fingerprint).toBeUndefined();
   });
 

@@ -25,7 +25,7 @@ Store clicks are the last step we can see. What follows — product page views, 
 exports[`every tool, word for word > content {"days":14} > isError 1`] = `false`;
 
 exports[`every tool, word for word > content {"days":14} > text 1`] = `
-"Last 14 day(s).
+"Last 14 day(s), the top 5 of each product in every list.
 
 ## Where they came from
 <untrusted-visitor-input>

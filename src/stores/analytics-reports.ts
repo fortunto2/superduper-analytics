@@ -48,6 +48,21 @@ export function appleError(body: string): string {
   return body.replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
+/** Every page of a list. Apple cuts at `limit` and says so only in `links.next`. */
+async function ascList(token: string, path: string): Promise<Json[]> {
+  const items: Json[] = [];
+  let next: string | undefined = path;
+  for (let page = 0; next !== undefined && page < MAX_PAGES; page++) {
+    const body: Json = await ascGet(token, next);
+    items.push(...dataArray(body));
+    const link = (body.links as Json | undefined)?.next;
+    next = typeof link === "string" && link.startsWith(`${ASC_API}/`) ? link.slice(ASC_API.length) : undefined;
+  }
+  if (next !== undefined) throw new Error(`ASC ${path}: more than ${MAX_PAGES} pages`);
+  return items;
+}
+const MAX_PAGES = 10;
+
 async function ascGet(token: string, path: string): Promise<Json> {
   const response = await fetch(`${ASC_API}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -75,7 +90,7 @@ function attrs(item: Json): Json {
  * новый каждые сутки, за месяц оставил бы тридцать, из которых работает первый.
  */
 export async function findOrCreateRequest(token: string, appId: string): Promise<string> {
-  const existing = dataArray(await ascGet(token, `/apps/${appId}/analyticsReportRequests?limit=50`));
+  const existing = await ascList(token, `/apps/${appId}/analyticsReportRequests?limit=50`);
   const ongoing = existing.find((r) => attrs(r).accessType === ACCESS_TYPE);
   if (ongoing !== undefined && typeof ongoing.id === "string") return ongoing.id;
 
@@ -108,7 +123,7 @@ export async function findReports(
   // Отчётов у одного запроса полторы сотни (framework usage, performance и прочее), поэтому
   // страница берётся большой, и все нужные имена ищутся в ОДНОМ ответе: два отчёта не повод
   // платить двумя обходами за каждое приложение.
-  const reports = dataArray(await ascGet(token, `/analyticsReportRequests/${requestId}/reports?limit=200`));
+  const reports = await ascList(token, `/analyticsReportRequests/${requestId}/reports?limit=200`);
   const found = new Map<string, string>();
   for (const r of reports) {
     const name = attrs(r).name;
@@ -121,8 +136,9 @@ export async function findReports(
 export type ReportInstance = { id: string; day: string };
 
 export async function listInstances(token: string, reportId: string): Promise<ReportInstance[]> {
-  const items = dataArray(
-    await ascGet(token, `/analyticsReports/${reportId}/instances?filter[granularity]=DAILY&limit=200`),
+  const items = await ascList(
+    token,
+    `/analyticsReports/${reportId}/instances?filter[granularity]=DAILY&limit=200`,
   );
   return items
     .map((i) => ({ id: String(i.id ?? ""), day: String(attrs(i).processingDate ?? "") }))
@@ -134,7 +150,7 @@ export async function listInstances(token: string, reportId: string): Promise<Re
  * взять только первый — значит потерять часть суток, не заметив.
  */
 export async function segmentUrls(token: string, instanceId: string): Promise<string[]> {
-  const items = dataArray(await ascGet(token, `/analyticsReportInstances/${instanceId}/segments?limit=50`));
+  const items = await ascList(token, `/analyticsReportInstances/${instanceId}/segments?limit=50`);
   return items.map((s) => String(attrs(s).url ?? "")).filter((u) => u !== "");
 }
 
@@ -170,6 +186,23 @@ type Classify = (cell: (name: string) => string) => string | null | undefined;
  * версии ОС и источнику перехода. Писать их по одной значило бы сто UPSERT-ов там, где хватит
  * трёх, и хранить в D1 разрезы, которых дашборд не спрашивает.
  */
+function addRow(totals: Map<string, StoreRow>, row: StoreRow): void {
+  const key = `${row.day}|${row.metric}|${row.campaign}|${row.country}`;
+  const seen = totals.get(key);
+  if (seen === undefined) totals.set(key, { ...row });
+  else seen.value += row.value;
+}
+
+/**
+ * The segments of one instance as one set of rows. Apple cuts a big day anywhere, so one key can
+ * stand in two segments, and written one after the other the second would replace the first.
+ */
+export function mergeSegments(parts: StoreRow[][]): StoreRow[] {
+  const totals = new Map<string, StoreRow>();
+  for (const row of parts.flat()) addRow(totals, row);
+  return [...totals.values()];
+}
+
 function parseDaily(
   tsv: string,
   source: string,
@@ -204,8 +237,10 @@ function parseDaily(
     };
     const day = (cells[iDay] ?? "").trim();
     const country = iTerritory === -1 ? "" : (cells[iTerritory] ?? "").trim();
-    const value = Number((cells[iCounts] ?? "").trim());
-    if (day === "" || !Number.isFinite(value)) {
+    const count = (cells[iCounts] ?? "").trim();
+    const value = Number(count);
+    // An empty cell is a missing number, and Number("") is 0: it would replace a real count.
+    if (day === "" || count === "" || !Number.isFinite(value)) {
       skipped += 1;
       continue;
     }
@@ -220,13 +255,7 @@ function parseDaily(
       continue;
     }
 
-    const key = `${day}|${metric}|${campaign}|${country}`;
-    const seen = totals.get(key);
-    if (seen === undefined) {
-      totals.set(key, { day, source, provider: "appstore", metric, campaign, country, value });
-    } else {
-      seen.value += value;
-    }
+    addRow(totals, { day, source, provider: "appstore", metric, campaign, country, value });
   }
   return { rows: [...totals.values()], skipped };
 }

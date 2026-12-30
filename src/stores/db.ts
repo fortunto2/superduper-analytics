@@ -52,7 +52,8 @@ export async function writeSync(
   provider: string,
   through: Map<string, string>,
   now: number,
-  note = "",
+  /** One note for every row, or a note per source; a source without one gets ''. */
+  note: string | ReadonlyMap<string, string> = "",
 ): Promise<void> {
   if (through.size === 0) return;
   const statement = db.prepare(
@@ -61,7 +62,9 @@ export async function writeSync(
      DO UPDATE SET through = excluded.through, ran = excluded.ran, note = excluded.note`,
   );
   await db.batch(
-    [...through].map(([source, day]) => statement.bind(provider, source, day, now, note)),
+    [...through].map(([source, day]) => 
+      statement.bind(provider, source, day, now, typeof note === "string" ? note : (note.get(source) ?? "")),
+    ),
   );
 }
 

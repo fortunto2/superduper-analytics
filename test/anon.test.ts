@@ -85,9 +85,9 @@ describe("who owns the anon id", () => {
     ).toBe("INSTALL-UUID");
   });
 
-  it("falls back to the edge id for an app that sends none", () => {
+  it("falls back to the edge id for an app that sends none, marked so that it is never an install", () => {
     expect(run({ source: "photosweep", platform: "ios", name: "app_launched" })).toBe(
-      "edge0000edge0000",
+      "e-edge0000edge0000",
     );
   });
 });

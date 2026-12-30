@@ -118,7 +118,7 @@ the browser reports is a deploy here — the sites are edited once and never aga
 ## What it does not do
 
 No cookie, no `localStorage`, no `sessionStorage`, no fingerprint handed back to the browser.
-The anonymous id is derived at the edge from IP + user agent + the UTC date, rotates at
+The anonymous id is derived at the edge from the source + IP + user agent + the UTC date, rotates at
 midnight, and is never sent to the client. That is what keeps the privacy text on every
 property true and the consent banner unnecessary — and it is why installing this needs no
 banner, no config and no legal review.

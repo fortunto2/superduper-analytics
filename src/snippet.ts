@@ -100,8 +100,8 @@ export const SNIPPET = `(function(w,d){
 var s=d.currentScript||d.querySelector('script[data-source][src*="/sda.js"]');
 var src=s&&s.dataset.source;
 if(!src){console.warn("[sda] missing data-source");return}
-var api=(s&&s.dataset.endpoint)||"https://analytics.superduperai.co/e";
-var ver=(s&&s.dataset.version)||undefined;
+var api=s.dataset.endpoint||"https://analytics.superduperai.co/e";
+var ver=s.dataset.version||undefined;
 var buf=[],timer,queued=w.sda&&w.sda.q,engaged;
 var FILES=/[.](pdf|zip|dmg|exe|pkg|apk)$/i;
 var nav=navigator,ua=nav.userAgent||"";
@@ -148,9 +148,9 @@ var orig=history[m];
 history[m]=function(){var r=orig.apply(this,arguments);route();return r}
 });
 w.addEventListener("popstate",route);
-var own=location.origin,allow=(s&&s.dataset.errorsAllow||"").split(","),errs=0,eseen={};
+var own=location.origin,allow=(s.dataset.errorsAllow||"").split(","),errs=0,eseen={};
 function ours(u){if(!u)return 1;if(/extension:/.test(u))return 0;var o=u.match(/^[a-z]+:[/][/]([^/]+)/);return !o||o[0]==own||allow.indexOf(o[1])>=0}
-function clean(t){return String(t||"").slice(0,3000).replace(/^( *at .*?|[^ @]*@.*?)[?#].*?(:[0-9]+:[0-9]+[)]?)$/gm,"$1$2").replace(/(([^ ('"])[?#](?! |$)|[?#&][!-<>-~]+=).*?(?= |$)/gm,"$2").replace(/[a-z0-9._%+-]+@[a-z0-9-]+[.][a-z.]+/gi,"<email>")}
+function clean(t){return String(t||"").slice(0,3000).replace(/^( *at .*?|[^ @]*@.*?)[?#].*?(:[0-9]+:[0-9]+[)]?)$/gm,"$1$2").replace(/((data:[^ ,]*),|([^ ('"])[?#](?! |$)|[?#&][!-<>-~]+=).*?(?= |$)/gm,"$2$3").replace(/[a-z0-9._%+-]+@[a-z0-9-]+[.][a-z.]+/gi,"<email>")}
 function em(x,f){return x&&x.message?(x.name||"Error")+": "+x.message:f}
 function rep(kind,msg,stack,file){
 msg=clean(msg);stack=clean(stack);
@@ -159,7 +159,7 @@ if(errs>4||!msg||msg=="Script error."||!ours(file)||!ours(top)||/extension:/.tes
 var k=kind+msg+top;if(eseen[k])return;eseen[k]=errs+=1;
 push("js_error",undefined,undefined,{kind:kind,message:msg.slice(0,1000),stack:stack||undefined})
 }
-if(!s||s.dataset.errors!="off"){
+if(s.dataset.errors!="off"){
 w.addEventListener("error",function(e){
 var t=e.target,u,er=e.error;
 if(t&&t.tagName){u=matchMedia(t.media||"").matches&&(t.currentSrc||t.src||t.href);return u&&rep("resource",t.tagName.toLowerCase()+" failed to load: "+u.replace(own,""),"",u)}

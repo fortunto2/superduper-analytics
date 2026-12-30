@@ -12,7 +12,7 @@ import { buildPagesQuery, buildQuery } from "../src/stats";
 import { parseSalesReport, rowsSalesWrites } from "../src/stores/appstore";
 import { readCampaigns, readTotals, readSync, writeRows, writeSync } from "../src/stores/db";
 import { dayBefore, daysBetween, storeWindow, utcDay, type StoreRow } from "../src/stores/schema";
-import { onAppStore, syncAppStore } from "../src/stores/sync";
+import { onAppStore, syncAppStore, syncStoreAnalytics } from "../src/stores/sync";
 import { APPS } from "../src/registry.generated";
 
 /** The real header, in Apple's order, so a positional reader would pass and a named one earns it. */
@@ -510,5 +510,50 @@ describe("a night Apple refused every day of the sales report", () => {
     await writeSync(env.STORES, "appstore", new Map(onAppStore(APPS).map((a) => [a.id as string, "2026-12-20"])), 1);
     await syncAppStore({ ...keys, STORES: env.STORES }, NIGHT);
     expect(await synced()).toEqual([{ through: "2026-12-20", ran: NIGHT, note: expect.stringContaining("403") }]);
+  });
+
+  const refuse = (...days: string[]) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string | URL) =>
+      days.some((d) => String(url).includes(d)) ? new Response("oops", { status: 500 }) : new Response("", { status: 404 })));
+  const through = async () => (await synced()).map((r) => r.through);
+
+  it("stops the watermark before a refused day, so the day is asked for again", async () => {
+    await writeSync(env.STORES, "appstore", new Map(onAppStore(APPS).map((a) => [a.id as string, "2026-12-20"])), 1);
+    refuse("2026-12-22");
+    await syncAppStore({ ...keys, STORES: env.STORES }, NIGHT);
+    expect(await through()).toEqual(["2026-12-21"]);
+    refuse();
+    await syncAppStore({ ...keys, STORES: env.STORES }, NIGHT);
+    expect(await through()).toEqual(["2026-12-23"]);
+  });
+
+  it("never moves the watermark back, nor over days a backfill did not ask for", async () => {
+    await writeSync(env.STORES, "appstore", new Map(onAppStore(APPS).map((a) => [a.id as string, "2026-12-15"])), 1);
+    refuse("2026-12-09");
+    await syncAppStore({ ...keys, STORES: env.STORES }, NIGHT, "2026-12-01");
+    expect(await through()).toEqual(["2026-12-15"]);
+    refuse();
+    await syncAppStore({ ...keys, STORES: env.STORES }, NIGHT, "2026-12-20");
+    expect(await through()).toEqual(["2026-12-15"]);
+  });
+
+  it("records an App Analytics failure on the app it happened to, and never moves its watermark", async () => {
+    const [bad, good] = onAppStore(APPS);
+    await writeSync(env.STORES, "appstore-downloads", new Map([[bad!.id as string, "2026-12-10"]]), 1);
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes(`/apps/${bad!.storeId}/`)) return new Response("FORBIDDEN_ERROR", { status: 403 });
+      if (url.includes("/analyticsReportRequests?")) return Response.json({ data: [{ id: "q", attributes: { accessType: "ONGOING" } }] });
+      if (url.includes("/reports?")) return Response.json({ data: [{ id: "r", attributes: { name: "App Downloads Standard" } }] });
+      if (url.includes("/instances?")) return Response.json({ data: ["22", "23"].map((d) => ({ id: d, attributes: { processingDate: `2026-12-${d}` } })) });
+      // The 23rd is announced and its files are not there yet.
+      if (url.includes("/segments?")) return Response.json({ data: url.includes("/22/") ? [{ attributes: { url: "https://files.example/s" } }] : [] });
+      const tsv = "Date\tDownload Type\tTerritory\tCounts\n2026-12-22\tFirst-time download\tUS\t2";
+      return new Response(new Response(tsv).body!.pipeThrough(new CompressionStream("gzip")));
+    }));
+    await syncStoreAnalytics({ ...keys, STORES: env.STORES }, NIGHT);
+    const rows = (await env.STORES.prepare("SELECT source, through, note FROM store_sync WHERE provider = 'appstore-downloads'").all()).results;
+    expect(rows.find((r) => r.source === bad!.id)).toMatchObject({ through: "2026-12-10", note: expect.stringContaining("403") });
+    expect(rows.find((r) => r.source === good!.id)).toMatchObject({ through: "2026-12-22", note: "" });
   });
 });
