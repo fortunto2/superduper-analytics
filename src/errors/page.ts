@@ -1,3 +1,5 @@
+import { PAGE_STYLE } from "../pages/style";
+
 /**
  * The errors page at /dashboard/errors. Reads /v1/errors and draws; one self-contained string,
  * no framework — same as the dashboard, same colour tokens.
@@ -14,43 +16,14 @@ export const ERRORS_PAGE = `<!doctype html>
 <meta name="robots" content="noindex,nofollow">
 <title>Errors · superduper analytics</title><link rel="icon" href="/favicon.ico">
 <style>
-:root{color-scheme:light;--plane:#f9f9f7;--surface:#fcfcfb;--ink:#0b0b0b;--ink-2:#52514e;--muted:#898781;
-  --grid:#e1e0d9;--border:rgba(11,11,11,.10);--series:#2a78d6;--crit:#d03b3b;--warn:#fab219;--code:#f1f0ec}
-@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){color-scheme:dark;--plane:#0d0d0d;
-  --surface:#1a1a19;--ink:#fff;--ink-2:#c3c2b7;--muted:#898781;--grid:#2c2c2a;--border:rgba(255,255,255,.10);
-  --series:#3987e5;--code:#111110}}
-:root[data-theme="dark"]{color-scheme:dark;--plane:#0d0d0d;--surface:#1a1a19;--ink:#fff;--ink-2:#c3c2b7;
-  --muted:#898781;--grid:#2c2c2a;--border:rgba(255,255,255,.10);--series:#3987e5;--code:#111110}
-*{box-sizing:border-box}
-body{margin:0;background:var(--plane);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-.wrap{max-width:1180px;margin:0 auto;padding:32px 16px 72px}
-header{display:flex;flex-wrap:wrap;gap:16px;align-items:baseline;justify-content:space-between;margin-bottom:18px}
-h1{font-size:19px;font-weight:600;margin:0}
-h1 a{color:var(--muted);font-weight:400;text-decoration:none}
-.range{display:flex;gap:2px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:2px}
-.range button{appearance:none;border:0;background:none;color:var(--ink-2);font:inherit;font-size:13px;padding:5px 11px;border-radius:6px;cursor:pointer}
-.range button[aria-pressed=true]{background:var(--plane);color:var(--ink);font-weight:600}
-.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 18px}
-.chip{appearance:none;font:inherit;padding:5px 12px;border:1px solid var(--border);border-radius:20px;font-size:13px;
-  font-weight:600;color:var(--muted);background:var(--surface);cursor:pointer}
-.chip.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
-label.bots{font-size:13px;color:var(--ink-2);margin-left:auto;display:flex;gap:6px;align-items:center}
-.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:6px 18px 12px;overflow-x:auto}
-table{width:100%;border-collapse:collapse;font-size:14px}
-th{text-align:left;font-size:12px;font-weight:600;color:var(--muted);padding:12px 10px 8px 0;white-space:nowrap}
-td{padding:9px 10px 9px 0;border-top:1px solid var(--grid);vertical-align:top}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+${PAGE_STYLE}label.bots{font-size:13px;color:var(--ink-2);margin-left:auto;display:flex;gap:6px;align-items:center}
 tr.g{cursor:pointer}
 tr.g:hover td{background:color-mix(in srgb,var(--series) 5%,transparent)}
 .msg{font-weight:500;word-break:break-word}
-.sub{color:var(--muted);font-size:12px}
 .k{display:inline-block;font-size:11px;font-weight:600;border:1px solid var(--border);border-radius:4px;padding:0 5px;margin-right:6px;color:var(--ink-2)}
 .new{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--crit);border-radius:4px;padding:0 5px;margin-right:6px}
 pre{background:var(--code);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
   white-space:pre-wrap;word-break:break-all;margin:6px 0 4px;max-height:360px;overflow:auto}
-.note{font-size:13px;color:var(--ink-2);border-left:3px solid var(--warn);padding:8px 12px;margin:0 0 16px;background:var(--surface);border-radius:6px}
-.empty{color:var(--muted);padding:18px 0}
-footer{color:var(--muted);font-size:12px;margin-top:22px;line-height:1.7}
 </style>
 </head><body>
 <div class="wrap">

@@ -247,3 +247,31 @@ CREATE TABLE IF NOT EXISTS agent_daily (
   chatgpt_user_observed INTEGER NOT NULL,
   PRIMARY KEY (window_end, zone)
 );
+
+-- Creators we wrote to or who applied: a mini CRM, src/creators/. A copy: the truth is the operator's private
+-- log, whose daily job replaces this table whole. No e-mails and no notes here, only what a status needs.
+CREATE TABLE IF NOT EXISTS creators (
+  handle     TEXT PRIMARY KEY,
+  brand      TEXT,              -- which product they applied to or were written for
+  network    TEXT,
+  stage      TEXT NOT NULL,     -- found | drafted | sent | replied | agreed | dropped
+  stage_at   TEXT NOT NULL,     -- YYYY-MM-DD the stage was recorded
+  letter_at  TEXT,              -- YYYY-MM-DD of our first letter; NULL = never written to
+  verdict    TEXT,              -- yes | later | ask | rustam
+  why        TEXT,
+  typical    INTEGER,           -- views the next video will probably get
+  asks_usd   INTEGER
+) WITHOUT ROWID;
+
+-- Channels we watch by hand-picked list, one row a day each. The list is private, so it is not in the registry.
+CREATE TABLE IF NOT EXISTS channel_reach (
+  day        TEXT NOT NULL,     -- YYYY-MM-DD
+  network    TEXT NOT NULL,
+  name       TEXT NOT NULL,
+  followers  INTEGER,           -- NULL: the network did not say
+  views      INTEGER NOT NULL,  -- sum over the newest 50 videos
+  videos     INTEGER NOT NULL,  -- how many of them there are
+  typical    INTEGER,           -- NULL: no video older than two days
+  latest     TEXT NOT NULL,     -- JSON: the newest videos {title, url, at, views}
+  PRIMARY KEY (day, network, name)
+) WITHOUT ROWID;

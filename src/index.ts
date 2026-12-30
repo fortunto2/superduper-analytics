@@ -38,6 +38,8 @@ import { readCampaigns, readTotals } from "./stores/db";
 import { storeWindow } from "./stores/schema";
 import { syncAppStore, syncStoreAnalytics } from "./stores/sync";
 import { syncYoutube, YT_CRON } from "./youtube/sync";
+import { CREATORS_PAGE } from "./creators/page";
+import { readCreators } from "./creators/store";
 import { ERRORS_PAGE } from "./errors/page";
 import { pruneErrors, readErrors, recordErrors } from "./errors/store";
 import type { EnrichedEvent } from "./schema";
@@ -344,6 +346,15 @@ app.get("/dashboard/errors", (c) => {
   return c.body(ERRORS_PAGE);
 });
 
+/** Creators and watched channels: src/creators/. The page draws other people's titles, hence the nonce. */
+app.get("/dashboard/creators", (c) => {
+  c.header("content-type", "text/html; charset=utf-8");
+  c.header("cache-control", "private, no-store");
+  const nonce = crypto.randomUUID();
+  c.header("content-security-policy", `script-src 'nonce-${nonce}'; object-src 'none'; base-uri 'none'`);
+  return c.body(CREATORS_PAGE.replace("<script>", `<script nonce="${nonce}">`));
+});
+
 /** The old address, kept working: it is in bookmarks and in half this repository's docs. */
 app.get("/", (c) => c.redirect(`/dashboard${new URL(c.req.url).search}`, 302));
 
@@ -583,6 +594,11 @@ app.get("/v1/errors", async (c) => {
   const source = c.req.query("source") || undefined;
   const bots = c.req.query("bots") === "1";
   return c.json(await readErrors(c.env, { days, source, bots }, Date.now()));
+});
+
+app.get("/v1/creators", async (c) => {
+  c.header("cache-control", "private, no-store");
+  return c.json(await readCreators(c.env.STORES));
 });
 
 app.get("/v1/network", (c) =>
